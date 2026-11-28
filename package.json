@@ -10,13 +10,18 @@
     "preview": "vite preview",
     "check": "tsc --noEmit",
     "check:judgment": "rolldown tools/judgment-check.ts -o .tmp/judgment-check.mjs --format esm --platform node && node .tmp/judgment-check.mjs",
-    "check:text": "rolldown tools/text-check.ts -o .tmp/text-check.mjs --format esm --platform node && node .tmp/text-check.mjs"
+    "check:text": "rolldown tools/text-check.ts -o .tmp/text-check.mjs --format esm --platform node && node .tmp/text-check.mjs",
+    "mobile:sync": "npm run build && cap sync"
   },
   "dependencies": {
     "fflate": "^0.8.3",
     "pixi.js": "^8.22.0"
   },
   "devDependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/cli": "^8.6.3",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/ios": "^8.6.3",
     "typescript": "^7.0.2",
     "vite": "^8.3.4"
   }

@@ -6,3 +6,7 @@ dist/
 
 # 第三方谱面（测试用，不要公开）
 charts/Algebra.pez
+
+# Capacitor 生成的原生工程（CI 里用 cap add 现生成，不用提交）
+android/
+ios/

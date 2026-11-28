@@ -1,0 +1,91 @@
+name: 打包 App
+
+# 手动触发（Actions 页面上点 Run workflow），或者推 v* 标签时自动跑
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+jobs:
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: 装依赖并构建网页部分
+        run: |
+          npm ci
+          npm run build
+
+      - name: 生成并同步 Android 工程
+        run: |
+          npx cap add android
+          npx cap sync android
+
+      - name: 打出 debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: 确认包里有哪些谱面（Algebra 不该在里面）
+        run: ls -la android/app/src/main/assets/public/assets/*.pez
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hyw-android-apk
+          path: android/app/build/outputs/apk/debug/*.apk
+
+  ios:
+    name: iOS 未签名 IPA
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 装依赖并构建网页部分
+        run: |
+          npm ci
+          npm run build
+
+      - name: 生成并同步 iOS 工程
+        run: |
+          npx cap add ios
+          npx cap sync ios
+
+      - name: 不签名归档并打包成 ipa
+        run: |
+          cd ios/App
+          xcodebuild \
+            -workspace App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            archive
+          mkdir -p "$RUNNER_TEMP/Payload"
+          cp -R "$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app" "$RUNNER_TEMP/Payload/"
+          cd "$RUNNER_TEMP"
+          zip -qry hyw-unsigned.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hyw-ios-ipa
+          path: ${{ runner.temp }}/hyw-unsigned.ipa
