@@ -474,6 +474,174 @@ button:hover {
   text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9);
 }
 
+/* —————————————— 新手教程 —————————————— */
+
+body[data-screen="tutorial"] #screen-tutorial {
+  display: flex;
+}
+
+#screen-tutorial {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  align-items: flex-start;
+  justify-content: center;
+  overflow-y: auto;
+  padding: 32px 20px 56px;
+}
+
+.tutorial-inner {
+  width: min(92vw, 640px);
+}
+
+.tut-block {
+  margin-bottom: 26px;
+  padding: 18px 20px;
+  border-radius: 14px;
+  background: rgba(16, 20, 30, 0.72);
+  border: 1px solid rgba(140, 170, 220, 0.16);
+  backdrop-filter: blur(8px);
+}
+
+.tut-block h3 {
+  font-size: 16px;
+  font-weight: 600;
+  color: #cfe4ff;
+  margin-bottom: 10px;
+}
+
+.tut-block p {
+  font-size: 14px;
+  line-height: 1.75;
+  color: #a8bbd4;
+}
+
+.tut-block p + p {
+  margin-top: 8px;
+}
+
+.tut-block code {
+  background: rgba(124, 196, 255, 0.14);
+  border-radius: 4px;
+  padding: 1px 5px;
+  color: #cfe4ff;
+}
+
+.tut-notes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.tut-notes li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.tut-notes b {
+  display: block;
+  color: #dcecff;
+  font-size: 14px;
+}
+
+.tut-notes span {
+  font-size: 12px;
+  color: #8b9db8;
+}
+
+/* 音符示意图：照着渲染里的形状和配色做（白框 + 中间色带、滑动带白尖角、长按渐变身体） */
+.demo {
+  position: relative;
+  flex: 0 0 auto;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.demo.tap {
+  width: 74px;
+  height: 20px;
+  background: linear-gradient(#fff 0 22%, #0ac3ff 22% 78%, #fff 78%);
+}
+
+.demo.drag {
+  width: 74px;
+  height: 14px;
+  background: linear-gradient(#fff 0 22%, #f0ed69 22% 78%, #fff 78%);
+}
+
+.demo.flick {
+  width: 74px;
+  height: 20px;
+  background: linear-gradient(#fff 0 22%, #fe4365 22% 78%, #fff 78%);
+}
+
+.demo.flick::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  border-left: 9px solid transparent;
+  border-right: 9px solid transparent;
+  border-bottom: 11px solid #fff;
+}
+
+.demo.hold {
+  width: 74px;
+  height: 20px;
+  background: linear-gradient(90deg, rgba(153, 230, 252, 0.35), rgba(153, 230, 252, 0.95));
+}
+
+.tut-keys {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.tut-keys td {
+  padding: 7px 4px;
+  border-bottom: 1px solid rgba(140, 170, 220, 0.12);
+  color: #a8bbd4;
+  vertical-align: top;
+}
+
+.tut-keys td:first-child {
+  width: 150px;
+  white-space: nowrap;
+}
+
+kbd {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 5px;
+  border: 1px solid rgba(140, 170, 220, 0.3);
+  background: rgba(30, 44, 66, 0.8);
+  color: #dcecff;
+  font-family: inherit;
+  font-size: 12px;
+}
+
+.tut-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #a8bbd4;
+}
+
+.tut-list b {
+  color: #dcecff;
+}
+
+.tut-actions {
+  display: flex;
+  justify-content: center;
+  margin-top: 4px;
+}
+
 /* —————————————— 游玩 HUD —————————————— */
 
 #hud {

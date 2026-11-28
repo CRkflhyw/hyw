@@ -23,6 +23,10 @@
             <span class="menu-label">导入谱面</span>
             <span class="menu-note">选择 .pez 谱面包</span>
           </button>
+          <button id="go-tutorial" class="menu-item" type="button">
+            <span class="menu-label">新手教程</span>
+            <span class="menu-note">音符类型、操作、判定与计分</span>
+          </button>
           <button id="go-resume" class="menu-item" type="button" hidden>
             <span class="menu-label">继续游玩</span>
             <span class="menu-note" id="resume-note"></span>
@@ -55,6 +59,83 @@
             <span class="dim">把 .pez 放进项目的 charts/ 目录就会出现在这里</span>
           </div>
           <div id="chart-list" class="chart-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- —————————————— 新手教程 —————————————— -->
+    <section id="screen-tutorial" class="screen">
+      <div class="tutorial-inner">
+        <header class="screen-head">
+          <button id="tutorial-back" class="ghost" type="button">← 返回</button>
+          <h2>新手教程</h2>
+        </header>
+
+        <div class="tut-scroll">
+          <section class="tut-block">
+            <h3>怎么看这张谱面</h3>
+            <p>
+              判定线在屏幕中间，音符从两侧朝它飞过来。音符<strong>碰到判定线的那一瞬间</strong>
+              做出对应动作就算命中——判定只看时机，<strong>不看位置</strong>，点屏幕哪里都行。
+            </p>
+            <ul class="tut-notes">
+              <li>
+                <span class="demo tap"></span>
+                <div><b>点按</b><span>青色横条，点一下。</span></div>
+              </li>
+              <li>
+                <span class="demo drag"></span>
+                <div><b>拖曳</b><span>黄色细条，手指按在屏幕上就行，不用使劲。</span></div>
+              </li>
+              <li>
+                <span class="demo flick"></span>
+                <div><b>滑动</b><span>粉色带白尖角，到线时朝任意方向划一下。</span></div>
+              </li>
+              <li>
+                <span class="demo hold"></span>
+                <div><b>长按</b><span>浅蓝色长条，按住别松，等尾巴走完再抬手。</span></div>
+              </li>
+            </ul>
+          </section>
+
+          <section class="tut-block">
+            <h3>操作</h3>
+            <table class="tut-keys">
+              <tr><td><kbd>空格</kbd></td><td>开始 / 暂停</td></tr>
+              <tr><td><kbd>D</kbd> <kbd>F</kbd> <kbd>J</kbd> <kbd>K</kbd></td><td>也可以当点按用（键盘上打谱更方便）</td></tr>
+              <tr><td><kbd>R</kbd></td><td>从头重来</td></tr>
+              <tr><td><kbd>Esc</kbd></td><td>返回主菜单</td></tr>
+              <tr><td>鼠标 / 手指</td><td>播放画面上点按；界面下方的控件不会被当成音符输入</td></tr>
+            </table>
+          </section>
+
+          <section class="tut-block">
+            <h3>判定与计分</h3>
+            <p id="tut-judge"></p>
+            <p id="tut-score"></p>
+          </section>
+
+          <section class="tut-block">
+            <h3>界面上的几样东西</h3>
+            <ul class="tut-list">
+              <li><b>游玩 / 观赏模式</b>：观赏模式只播放，不判定，用来检查谱面写出来的观感；游玩模式才有判定和结算。</li>
+              <li><b>偏移</b>：觉得音符总是早到或晚到，用 ± 微调，数值会记住。</li>
+            </ul>
+          </section>
+
+          <section class="tut-block">
+            <h3>给制谱者的提示</h3>
+            <ul class="tut-list">
+              <li>把 <code>.pez</code> 放进项目的 <code>charts/</code> 目录，刷新页面就会出现在谱面库里。</li>
+              <li>判定线贴图、染色、扩展 <code>scaleX/scaleY</code> 拉伸、判定线上的文字都按 RPE 的规则还原；贴图是「1 像素 = 1 个坐标单位」。</li>
+              <li>缩放按轴生效：<code>scaleX</code> 是长度、<code>scaleY</code> 是厚度。</li>
+              <li>谱面用 <code>visibleTime</code> 为负或音符 <code>alpha=0</code> 藏起来的音符（上隐 / 全隐玩法）默认按游戏的表现不画出来；想核对它们的位置，可以在控制台执行 <code>hyw.showAllNotes(true)</code>。</li>
+            </ul>
+          </section>
+
+          <div class="tut-actions">
+            <button id="tutorial-play" class="button-like" type="button">去导入谱面</button>
+          </div>
         </div>
       </div>
     </section>

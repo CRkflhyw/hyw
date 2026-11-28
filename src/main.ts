@@ -5,7 +5,7 @@ import { parseChart } from './chart/parse';
 import { disposeLineTextures, loadLineTextures, type LineTextures } from './chart/textures';
 import type { Chart } from './chart/types';
 import { InputTracker } from './game/input';
-import { GRADE_LABEL, type Grade } from './game/judgment';
+import { GRADE_LABEL, JUDGMENT, type Grade } from './game/judgment';
 import { PlaySession } from './game/session';
 import { ChartRenderer } from './render/renderer';
 import { chartLibrary } from './ui/chartLibrary';
@@ -42,7 +42,7 @@ let lineTextures: LineTextures | null = null;
 
 /** 观赏模式只按谱面播放，不判定；游玩模式才有判定和计分 */
 let playMode = true;
-let screen: 'home' | 'import' | 'play' = 'home';
+let screen: 'home' | 'import' | 'tutorial' | 'play' = 'home';
 
 const session = new PlaySession();
 
@@ -90,7 +90,7 @@ function escapeHtml(s: string): string {
 
 // —————————————— 画面切换 ——————————————
 
-function showScreen(next: 'home' | 'import' | 'play'): void {
+function showScreen(next: 'home' | 'import' | 'tutorial' | 'play'): void {
   screen = next;
   document.body.dataset.screen = next;
   // 离开游玩画面就暂停，免得在菜单上还在响
@@ -358,7 +358,10 @@ function seekTo(seconds: number): void {
 }
 
 $('go-import').addEventListener('click', () => showScreen('import'));
+$('go-tutorial').addEventListener('click', () => showScreen('tutorial'));
 $('import-back').addEventListener('click', () => showScreen('home'));
+$('tutorial-back').addEventListener('click', () => showScreen('home'));
+$('tutorial-play').addEventListener('click', () => showScreen('import'));
 $('play-back').addEventListener('click', () => showScreen('home'));
 $('go-resume').addEventListener('click', () => {
   if (!chart) return;
@@ -397,6 +400,16 @@ function nudgeOffset(deltaMs: number): void {
 $('offset-earlier').addEventListener('click', () => nudgeOffset(-10));
 $('offset-later').addEventListener('click', () => nudgeOffset(10));
 
+/** 把判定窗口、分数公式这些数字填进教程，数值直接来自判定层，改参数不会和教程脱节 */
+function fillTutorial(): void {
+  $('tut-judge').textContent =
+    `时机误差在 ±${JUDGMENT.perfect} 秒内是 Perfect，±${JUDGMENT.good} 秒内是 Good，再晚就算 Miss；` +
+    `长按要按到尾巴走完，中途松手有 ${JUDGMENT.holdGrace} 秒的宽限。`;
+  $('tut-score').textContent =
+    '得分 = 90 万 × 准确率 + 10 万 × 最大连击占比，满分 1000000（评级 Phi）。' +
+    '准确率只按 Perfect / Good 算（Good 折算 65%），Miss 会拉低准确率也断连击。';
+}
+
 // 游玩时一段时间没操作就把信息面板淡掉（它压在音符上）。鼠标一动就恢复。
 let lastActivityAt = performance.now();
 const markActivity = (): void => {
@@ -411,7 +424,7 @@ window.addEventListener('keydown', (event) => {
   if (event.code === 'Space') {
     event.preventDefault();
     if (screen === 'play') void togglePlay();
-    else if (screen === 'import') showScreen('home');
+    else if (screen === 'import' || screen === 'tutorial') showScreen('home');
     return;
   }
   if (screen !== 'play') return;
@@ -621,6 +634,7 @@ window.addEventListener('resize', () => {
 
 renderChartList();
 updateLayout();
+fillTutorial();
 showScreen('home');
 // ticker 在菜单画面不需要跑，进游玩画面时再启
 app.ticker.stop();
