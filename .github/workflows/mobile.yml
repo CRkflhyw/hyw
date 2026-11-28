@@ -69,21 +69,40 @@ jobs:
           npx cap sync ios
 
       - name: 不签名归档并打包成 ipa
+        shell: bash
         run: |
+          set +e
           cd ios/App
-          xcodebuild \
-            -workspace App.xcworkspace \
-            -scheme App \
-            -configuration Release \
-            -sdk iphoneos \
+          echo "== ios/App 里有什么 =="; ls -la | head -20
+          if [ -d App.xcworkspace ]; then TARGET=(-workspace App.xcworkspace); else TARGET=(-project App.xcodeproj); fi
+          echo "::notice::使用 ${TARGET[*]} 构建"
+          workspace="$(pod --version 2>/dev/null || echo '未安装 CocoaPods')"
+          echo "::notice::CocoaPods: $workspace"
+
+          xcodebuild "${TARGET[@]}" -scheme App -configuration Release -sdk iphoneos \
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/App.xcarchive" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            archive
+            archive > "$RUNNER_TEMP/ios.log" 2>&1
+          status=$?
+
+          if [ $status -ne 0 ]; then
+            # 注解在未登录时也能看到，所以把真正的报错塞进注解里（日志本身要登录才能看）
+            {
+              echo "xcodebuild 退出码 $status"
+              grep -iE "error:|error |fatal|No such|not found|requires|cannot|Unable" "$RUNNER_TEMP/ios.log" | tail -12
+              echo "---- 日志尾部 ----"
+              tail -25 "$RUNNER_TEMP/ios.log"
+            } | sed -e 's/%/%25/g' -e 's/\r//g' | awk '{printf "%s%%0A", $0}' | cut -c1-6000 > "$RUNNER_TEMP/anno.txt"
+            echo "::error::$(cat "$RUNNER_TEMP/anno.txt")"
+            exit $status
+          fi
+
           mkdir -p "$RUNNER_TEMP/Payload"
           cp -R "$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app" "$RUNNER_TEMP/Payload/"
           cd "$RUNNER_TEMP"
           zip -qry hyw-unsigned.ipa Payload
+          ls -la hyw-unsigned.ipa
 
       - uses: actions/upload-artifact@v4
         with:
