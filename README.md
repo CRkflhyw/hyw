@@ -122,6 +122,33 @@ hyw.lineInfo(0)               // 第 0 条判定线当前的 scaleX/scaleY、alp
 - ⚠️ 对外分享前先把 `charts/` 里**第三方谱面**（例如测试用的 `Algebra.pez`）挪走再 `npm run build`，
   否则对方能直接下载到别人的谱。
 
+## 打包成手机 App（APK / IPA）
+
+用 Capacitor 把网页版包进原生壳，构建在 **GitHub Actions** 上跑（Windows 上做不了 IPA，
+苹果的工具链只在 macOS；云端一次把两个包都出了）。
+
+**怎么出包**：到仓库的 Actions 页面点「打包 App → Run workflow」，或者推一个 `v*` 标签。跑完在
+那次 run 的页面底部 **Artifacts** 里下载：
+
+- `hyw-android-apk` → `app-debug.apk`，debug 签名，手机开「允许安装未知来源」就能直接装
+- `hyw-ios-ipa` → **未签名**的 ipa。iOS 必须签名才能装，用 AltStore / Sideloadly 这类工具
+  （免费 Apple ID 就行，签名 7 天有效）重签后再装；不能直接拖进 Finder
+
+**包里有什么**：`webDir` 是 `dist/`，也就是构建时 `charts/` 目录里的谱面。仓库里只提交了
+`Celd.pez`，`Algebra.pez` 是第三方谱面、已被 `.gitignore` 排除 —— 所以从仓库构建出来的包里
+**只有 Celd，没有 Algebra**（当前产物：APK 6.4 MB、IPA 3.4 MB；真混进 18 MB 的 Algebra 不可能这么小）。
+
+**想在自己机器上打 APK**（需要 JDK 17+ 和 Android SDK）：
+
+```bash
+npm run mobile:sync                       # 构建网页 + 同步到原生工程
+npx cap add android                       # 第一次要先生成原生工程
+cd android && ./gradlew assembleDebug     # 产物在 app/build/outputs/apk/debug/
+```
+
+`android/` 和 `ios/` 是 `cap add` 生成的，没进仓库（CI 每次自己生成）。
+打包前记得确认 `charts/` 里没有不想公开的谱面 —— 本地构建不会像 CI 那样自动排除它们。
+
 ## 许可证
 
 源代码以 **MIT** 许可证授权，见 [LICENSE](LICENSE)。
