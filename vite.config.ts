@@ -3,9 +3,18 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   server: {
     /*
-     * 监听所有网卡。两个作用：
-     *   1. 局域网里用手机直接开 http://<本机IP>:5173/ 测试（音游的触屏手感只能在真机上试）
-     *   2. 内网穿透工具（frp 等）回源。默认只绑 localhost 时它连 127.0.0.1:5173 会连接失败
+     * 直接跑在 80 端口：这样对外用的地址是干净的 http://crkfl.ry.com/ 而不是带 :5173 的。
+     * strictPort 让它宁可启动失败也不偷偷换端口 —— 否则「域名打开是别的服务」这种问题很难查。
+     * 80 被占用时用 `npm run dev -- --port 5173` 临时换端口即可。
+     */
+    port: 80,
+    strictPort: true,
+
+    /*
+     * 监听所有网卡。三个作用：
+     *   1. 局域网里用手机直接开 http://<本机IP>/ 测试（音游的触屏手感只能在真机上试）
+     *   2. 内网穿透工具（frp 等）回源。默认只绑 localhost 时它连 127.0.0.1 会连接失败
+     *   3. 配合 hosts 里的 `127.0.0.1 crkfl.ry.com`，本机可以直接用域名访问
      */
     host: true,
 
@@ -13,8 +22,10 @@ export default defineConfig({
      * Vite 会校验请求的 Host 头以防 DNS rebinding，不认识的域名直接返回
      * 「Blocked request. This host is not allowed.」。
      * 穿透用的域名要在这里列出来（以 . 开头表示连同子域名一起放行）。
+     *
+     * crkfl.ry.com 是现在对外用的地址；sh.harmoon.cn 是之前那套穿透，一并留着。
      */
-    allowedHosts: ['sh.harmoon.cn', '.harmoon.cn'],
+    allowedHosts: ['crkfl.ry.com', '.ry.com', 'sh.harmoon.cn', '.harmoon.cn'],
 
     /*
      * 如果穿透后页面上 HMR（热更新）连不上、控制台报 websocket 错误，
