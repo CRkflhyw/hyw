@@ -223,11 +223,12 @@ cd android && ./gradlew assembleDebug     # 产物在 app/build/outputs/apk/debu
 | [v0.2.3](https://github.com/CRkflhyw/hyw/releases/tag/v0.2.3) | 2026-11-29 | 修 iOS 上传 Release 失败（`gh` 推断不出仓库名） |
 | [v0.2.2](https://github.com/CRkflhyw/hyw/releases/tag/v0.2.2) | 2026-11-29 | 未签名的 ipa 也挂进 Release |
 | [v0.2.1](https://github.com/CRkflhyw/hyw/releases/tag/v0.2.1) | 2026-11-29 | 推 `v*` 标签后自动发 Release |
-| [v0.2.0](https://github.com/CRkflhyw/hyw/releases/tag/v0.2.0) | 2026-11-29 | 支持 Android release 签名 |
-| [v0.1.1](https://github.com/CRkflhyw/hyw/releases/tag/v0.1.1) | 2026-11-28 | iOS 打包加自诊断，兼容没有 workspace 的工程 |
-| [v0.1.0](https://github.com/CRkflhyw/hyw/releases/tag/v0.1.0) | 2026-11-28 | 第一次出安装包：APK + 未签名 IPA |
+| v0.2.0 | 2026-11-29 | 支持 Android release 签名 |
+| v0.1.1 | 2026-11-28 | iOS 打包加自诊断，兼容没有 workspace 的工程 |
+| v0.1.0 | 2026-11-28 | 第一次出安装包：APK + 未签名 IPA |
 
-打版本号之前的网页阶段（谱面解析与渲染、判定层、新手教程等）也写在 [CHANGELOG.md](CHANGELOG.md) 里。
+前三个版本（v0.1.0 / v0.1.1 / v0.2.0）只打进 Actions 的 Artifacts，没有发过 Release，所以上面没给链接。
+打版本号之前的网页阶段（谱面解析与渲染、判定层、新手教程等）也都写在 [CHANGELOG.md](CHANGELOG.md) 里。
 
 ## 许可证
 
