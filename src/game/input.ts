@@ -14,10 +14,18 @@ export interface TapInput {
   kind: 'down' | 'flick';
   x: number;
   y: number;
+  /**
+   * 这次输入能不能命中滑动（Flick）音符。
+   * 键盘没有「划一下」这个动作，桌面版开了整键盘之后得让按键也能打到滑动音符，
+   * 否则纯键盘玩到带滑动的段落就断了。
+   */
+  flickable?: boolean;
 }
 
-/** 桌面端用来代替手指的按键 */
+/** 桌面端默认用来代替手指的按键 */
 const TAP_KEYS = new Set(['KeyD', 'KeyF', 'KeyJ', 'KeyK']);
+/** event.code 里字母键长这样 */
+const LETTER_KEY = /^Key[A-Z]$/;
 
 export class InputTracker {
   private readonly queue: TapInput[] = [];
@@ -26,6 +34,14 @@ export class InputTracker {
 
   private keyDown = 0;
   private disposed = false;
+
+  /**
+   * 把整个键盘的字母都当点按用（桌面版打开）。
+   *
+   * 一只手能盖住的范围比 D F J K 大得多，打高难谱更顺手；代价是 R 也不再是
+   * 「从头重来」—— 那一整套字母都在点按时，误触一下就把整首重开太伤了，重来走暂停菜单。
+   */
+  fullKeyboard = false;
 
   /** 累计收到的输入事件数。用于调试和自动化验证「事件真的接上了」。 */
   received = 0;
@@ -117,8 +133,13 @@ export class InputTracker {
     this.pointers.delete(event.pointerId);
   };
 
+  private isTapKey(code: string): boolean {
+    if (TAP_KEYS.has(code)) return true;
+    return this.fullKeyboard && LETTER_KEY.test(code);
+  }
+
   private readonly onKeyDown = (event: KeyboardEvent): void => {
-    if (event.repeat || !TAP_KEYS.has(event.code)) return;
+    if (event.repeat || !this.isTapKey(event.code)) return;
     this.keyDown++;
     this.received++;
     // 键盘没有落点，放在屏幕中心
@@ -127,11 +148,12 @@ export class InputTracker {
       kind: 'down',
       x: window.innerWidth / 2,
       y: window.innerHeight / 2,
+      flickable: this.fullKeyboard,
     });
   };
 
   private readonly onKeyUp = (event: KeyboardEvent): void => {
-    if (!TAP_KEYS.has(event.code)) return;
+    if (!this.isTapKey(event.code)) return;
     this.keyDown = Math.max(0, this.keyDown - 1);
   };
 }

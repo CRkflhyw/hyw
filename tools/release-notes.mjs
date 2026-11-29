@@ -5,8 +5,9 @@
  * 三个平台的 job 都调用它生成**同一份**正文，所以 Release 由谁先创建、谁后补写都不会歪 ——
  * 以前是各写各的，正文里可能只提了 iPhone 却挂着 Windows 的 exe。
  *
- * 用法：node tools/release-notes.mjs --tag v0.2.4 [--signed]
- *   --signed  Android 包是 release 签名（仓库配了 keystore 的 4 个 Secrets），不给就按 debug 签名写。
+ * 用法：node tools/release-notes.mjs --tag v0.2.4 [--signed] [--platforms win,apk,ipa]
+ *   --signed     Android 包是 release 签名（仓库配了 keystore 的 4 个 Secrets），不给就按 debug 签名写。
+ *   --platforms  这次 Release 里实际有哪些包，只写出来的那几种（默认三个都有）。
  */
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -58,20 +59,36 @@ const apkSigning = signed
   ? 'release 签名，签名固定，以后的新版本可以直接覆盖安装'
   : 'debug 签名，CI 每次的调试签名都不一样，覆盖安装前要先卸载旧版';
 
+const section = changelogSection(tag);
+
+const wanted = String(args.get('platforms') ?? 'win,apk,ipa')
+  .split(',')
+  .map((name) => name.trim().toLowerCase())
+  .filter((name) => name !== '');
+
+const rows = {
+  win: `| Windows | \`hyw-${tag}-win.exe\` | 单文件免安装，双击即玩（108 MB） |`,
+  apk: `| Android | \`hyw-${tag}.apk\` | 手机打开「允许安装未知来源」直接装；${apkSigning} |`,
+  ipa:
+    `| iPhone | \`hyw-${tag}-unsigned.ipa\` | **未签名**，用 Sideloadly / AltStore 配自己的 Apple ID 重签后安装` +
+    '（免费 Apple ID 签名 7 天有效）；装了 TrollStore 的设备可以直接装 |',
+};
+
+/** 表格里出现哪几行；只出了一端（比如只更新 Windows）时，正文别去提没有的安装包 */
+const listed = ['win', 'apk', 'ipa'].filter((name) => wanted.includes(name));
+const downloadRows = listed.length > 0 ? listed : ['win', 'apk', 'ipa'];
+const howMany = downloadRows.length === 1 ? '包里' : downloadRows.length === 2 ? '两个包里都' : '三个包里都';
+
 const downloads = [
   '这个版本的文件（就是本页列出的那几个附件）：',
   '',
   '| 平台 | 文件 | 怎么装 |',
   '| --- | --- | --- |',
-  `| Windows | \`hyw-${tag}-win.exe\` | 单文件免安装，双击即玩（108 MB） |`,
-  `| Android | \`hyw-${tag}.apk\` | 手机打开「允许安装未知来源」直接装；${apkSigning} |`,
-  `| iPhone | \`hyw-${tag}-unsigned.ipa\` | **未签名**，用 Sideloadly / AltStore 配自己的 Apple ID 重签后安装` +
-    '（免费 Apple ID 签名 7 天有效）；装了 TrollStore 的设备可以直接装 |',
+  ...downloadRows.map((name) => rows[name]),
   '',
-  '三个包里都只有 `Celd` 一张谱面（第三方的 `Algebra` 没进包）。',
+  `${howMany}只有 \`Celd\` 一张谱面（第三方的 \`Algebra\` 没进包）。`,
 ].join('\n');
 
-const section = changelogSection(tag);
 const changes = section === ''
   ? `这一版改了什么见仓库里的 [CHANGELOG.md](${REPO_URL}/blob/main/CHANGELOG.md)。`
   : `## 这一版改了什么\n\n${section}`;

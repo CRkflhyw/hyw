@@ -181,9 +181,12 @@ export class PlaySession {
     const allowTypes: NoteType[] =
       input.kind === 'flick'
         ? [NoteType.Flick]
-        : JUDGMENT.flickRequiresGesture
-          ? [NoteType.Tap, NoteType.Hold]
-          : [NoteType.Tap, NoteType.Hold, NoteType.Flick];
+        : input.flickable
+          ? // 桌面版整键盘模式：键盘做不出滑动手势，按字母要能打到滑动音符
+            [NoteType.Tap, NoteType.Hold, NoteType.Flick]
+          : JUDGMENT.flickRequiresGesture
+            ? [NoteType.Tap, NoteType.Hold]
+            : [NoteType.Tap, NoteType.Hold, NoteType.Flick];
 
     let best: JudgeNote | null = null;
     let bestDiff = Number.POSITIVE_INFINITY;

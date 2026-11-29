@@ -75,7 +75,13 @@ async function main() {
         const deadline = Date.now() + 20000;
         const tick = () => {
           if (window.hyw) {
-            const info = { ready: true, charts: window.hyw.library.map((l) => l.name), screen: window.hyw.screen() };
+            const info = {
+              ready: true,
+              charts: window.hyw.library.map((l) => l.name),
+              screen: window.hyw.screen(),
+              // 桌面版应该自动开着整键盘输入，顺带在自检里确认一下
+              fullKeyboard: window.hyw.input.fullKeyboard,
+            };
             resolve(info);
           } else if (Date.now() > deadline) {
             resolve({ ready: false, title: document.title, body: document.body ? document.body.innerText.slice(0, 80) : null });

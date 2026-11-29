@@ -155,6 +155,13 @@ console.log('\n=== Flick 需要滑动 ===');
   s2.handleInput({ seconds: 3.98, kind: 'down', x: 0, y: 0 });
   s2.handleInput({ seconds: 4.0, kind: 'flick', x: 40, y: 0 });
   check('滑动 → Flick 判定为 Perfect', { judged: s2.stats.judged, perfect: s2.stats.perfect }, { judged: 4, perfect: 1 });
+
+  // 桌面版整键盘模式：键盘按不出滑动手势，按一下键也要能打到 Flick
+  const s3 = new PlaySession();
+  s3.setChart(chart);
+  advance(s3, 0, 3.3);
+  s3.handleInput({ seconds: 4.0, kind: 'down', x: 0, y: 0, flickable: true });
+  check('键盘输入（flickable）→ Flick 判定为 Perfect', { judged: s3.stats.judged, perfect: s3.stats.perfect }, { judged: 4, perfect: 1 });
 }
 
 console.log('\n=== 长按 ===');

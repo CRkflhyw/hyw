@@ -8,11 +8,13 @@ Phigros 谱面预览与游玩 —— 在浏览器里导入 `.pez` 谱面包，�
 
 | 平台 | 下载 | 说明 |
 | --- | --- | --- |
-| Windows | [Releases 里的 `hyw-*-win.exe`](https://github.com/CRkflhyw/hyw/releases/latest) | 单文件免安装，双击即玩（Electron 打包，108 MB） |
-| Android | [Releases 里的 `hyw-*.apk`](https://github.com/CRkflhyw/hyw/releases/latest) | 手机开「允许安装未知来源」直接装 |
+| Windows | [最新的 `hyw-*-win.exe`](https://github.com/CRkflhyw/hyw/releases/latest) | 单文件免安装，双击即玩（Electron 打包，108 MB） |
+| Android | [Releases 里的 `hyw-*.apk`](https://github.com/CRkflhyw/hyw/releases) | 手机开「允许安装未知来源」直接装 |
 | iPhone | 仓库根目录的 [`hyw-unsigned.ipa`](hyw-unsigned.ipa) | **未签名**，用 Sideloadly / AltStore 配自己的 Apple ID 重签后安装（免费 Apple ID 签名 7 天有效）；装了 TrollStore 的设备可以直接装 |
 
-Release 的附件**不用登录 GitHub** 就能下载。三个包里都只有 `Celd` 一张谱面
+Release 的附件**不用登录 GitHub** 就能下载。注意**每个 Release 里的附件不一定三端都有**：
+只更新 Windows 的那种版本用四段版本号（例如 `v3.0.0.1`），里面就只有 exe —— 手机端挑最近一个带
+`.apk` / `-unsigned.ipa` 的版本下即可。三个包里都只有 `Celd` 一张谱面
 （第三方的 `Algebra.pez` 既没进仓库也没进包）。每个版本改了什么记在 [CHANGELOG.md](CHANGELOG.md)，
 Release 页面上的说明也是从那里取的 —— 见下面的「[更新日志](#更新日志)」。想自己重新打，见「打包成 App」。
 
@@ -67,6 +69,9 @@ npm run dev
 
 - `空格`：开始 / 暂停
 - `D` `F` `J` `K`：也可以当点按用
+- **打包的 Windows 版**里**整个键盘的字母**都能当点按用（判定不看位置，所以哪个字母都行；
+  滑动音符按一下也算），那时 <kbd>R</kbd> 不再是从头重来（一整套字母都在点按时误触太致命），
+  重来走暂停菜单。网页版和手机版还是 D F J K
 - `R`：从头重来
 - `Esc`：暂停；暂停中再按一次回主菜单
 - <kbd>←</kbd> <kbd>→</kbd>：暂停时前后跳 5 秒（打歌界面上没有进度条了，检查谱面用这个）
@@ -224,6 +229,10 @@ Artifacts 要登录 GitHub 才能下载，Release 里的附件谁都能直接下
 （标题保持 `## vX.Y.Z — 日期` 的格式）再重推标签，别直接去 Release 页面上写 ——
 重复推同一个标签时，这一步会顺便把已存在的 Release 的说明也更新掉（附件同样覆盖）。
 
+**四段版本号 = 只出 Windows 包**：`v3.0.0.1` 这种（多一段的）标签表示这次只更新桌面版，
+workflow 开头的 `gate` job 会认出它、让 Android / iOS 两条直接跳过，Release 正文里也只写 exe 那一种。
+想三端一起出就用三段版本号（`v3.0.1` 这种）。
+
 **包里有什么**：`webDir` 是 `dist/`，也就是构建时 `charts/` 目录里的谱面。仓库里只提交了
 `Celd.pez`，`Algebra.pez` 是第三方谱面、已被 `.gitignore` 排除 —— 所以从仓库构建出来的包里
 **只有 Celd，没有 Algebra**（当前产物：APK 6.7 MB、IPA 3.4 MB、exe 108 MB；真混进 18 MB 的
@@ -275,6 +284,7 @@ cd android && ./gradlew assembleDebug     # 产物在 app/build/outputs/apk/debu
 
 | 版本 | 日期 | 这一版做了什么 |
 | --- | --- | --- |
+| [v3.0.0.1](https://github.com/CRkflhyw/hyw/releases/tag/v3.0.0.1) | 2026-11-29 | 只更新 Windows 版：整个键盘的字母都能当点按用 |
 | [v3.0.0](https://github.com/CRkflhyw/hyw/releases/tag/v3.0.0) | 2026-11-29 | 打歌界面照原版重做、新增设置页与结算页、账号与三端云同步 |
 | [v0.2.4](https://github.com/CRkflhyw/hyw/releases/tag/v0.2.4) | 2026-11-29 | 新增 Windows 单文件 exe；未签名的 ipa 放进仓库 |
 | [v0.2.3](https://github.com/CRkflhyw/hyw/releases/tag/v0.2.3) | 2026-11-29 | 修 iOS 上传 Release 失败（`gh` 推断不出仓库名） |

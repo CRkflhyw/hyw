@@ -7,8 +7,27 @@ on:
     tags: ['v*']
 
 jobs:
+  # 四段版本号（v3.0.0.1 这种）表示「这次只出 Windows 包」——
+  # 手机端那两条就不跑了：省一遍 CI，也不会往 Release 里塞跟上一版一模一样的安装包。
+  gate:
+    name: 判断这次出哪些包
+    runs-on: ubuntu-latest
+    outputs:
+      windows_only: ${{ steps.check.outputs.windows_only }}
+    steps:
+      - id: check
+        run: |
+          if [[ "${{ github.ref_type }}" == "tag" && "${{ github.ref_name }}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "windows_only=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::标签 ${{ github.ref_name }} 是四段版本号，这次只出 Windows 包"
+          else
+            echo "windows_only=false" >> "$GITHUB_OUTPUT"
+          fi
+
   android:
     name: Android APK
+    needs: gate
+    if: needs.gate.outputs.windows_only != 'true'
     runs-on: ubuntu-latest
     # 打 tag 时把 APK 发进 Releases，需要 GITHUB_TOKEN 能写仓库内容
     permissions:
@@ -116,6 +135,7 @@ jobs:
 
   windows:
     name: Windows 单文件 exe
+    needs: gate
     runs-on: windows-latest
     permissions:
       contents: write
@@ -154,8 +174,10 @@ jobs:
         run: |
           ASSET="hyw-${GITHUB_REF_NAME}-win.exe"
           cp dist-exe/hyw-win-portable.exe "$ASSET"
+          # 只出 Windows 的那种版本（四段版本号），正文里就别提手机端安装包了
           node tools/release-notes.mjs --tag "$GITHUB_REF_NAME" \
-            --signed="${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}" > notes.md
+            --signed="${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}" \
+            --platforms="${{ needs.gate.outputs.windows_only == 'true' && 'win' || 'win,apk,ipa' }}" > notes.md
           for attempt in 1 2 3 4 5; do
             if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
               gh release edit "$GITHUB_REF_NAME" --notes-file notes.md --repo "$GITHUB_REPOSITORY" \
@@ -173,6 +195,8 @@ jobs:
 
   ios:
     name: iOS 未签名 IPA
+    needs: gate
+    if: needs.gate.outputs.windows_only != 'true'
     runs-on: macos-latest
     # 打 tag 时把 ipa 也挂进 Releases（和 APK 共用同一个 Release，谁先跑完谁创建）
     permissions:

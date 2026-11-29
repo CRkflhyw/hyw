@@ -21,6 +21,7 @@ import { PlaySession } from './game/session';
 import { account, ApiError } from './net/api';
 import { ChartRenderer } from './render/renderer';
 import { chartLibrary } from './ui/chartLibrary';
+import { isDesktopApp } from './ui/platform';
 import { apiBase, defaultServerUrl, saveSettings, settings } from './ui/settings';
 import './style.css';
 
@@ -71,6 +72,8 @@ const chartSeconds = (): number => (chart ? clock.seconds - chart.meta.offset : 
 
 // 输入挂到 canvas 上，点界面按钮就不会被当成音符输入
 const input = new InputTracker(app.canvas, chartSeconds);
+// 桌面版（打包的 exe）把整个键盘的字母都当点按用，一只手能盖的范围大得多
+input.fullKeyboard = isDesktopApp();
 
 const infoEl = $('info');
 
@@ -814,7 +817,8 @@ $('file').addEventListener('change', (event) => {
   if (file) void loadPezFile(file);
 });
 
-/** 把判定窗口、分数公式这些数字填进教程，数值直接来自判定层，改参数不会和教程脱节 */
+/**
+ * 把判定窗口、分数公式这些数字填进教程，数值直接来自判定层，改参数不会和教程脱节 */
 function fillTutorial(): void {
   $('tut-judge').textContent =
     `时机误差在 ±${JUDGMENT.perfect} 秒内是 Perfect，±${JUDGMENT.good} 秒内是 Good，再晚就算 Miss；` +
@@ -822,6 +826,20 @@ function fillTutorial(): void {
   $('tut-score').textContent =
     '得分 = 90 万 × 准确率 + 10 万 × 最大连击占比，满分 1000000（评级 Phi）。' +
     '准确率只按 Perfect / Good 算（Good 折算 65%），Miss 会拉低准确率也断连击。';
+}
+
+/**
+ * 桌面版开着「整键盘」输入，教程和首页的说明得跟着变 ——
+ * 否则用户按到 D F J K 之外的字母发现也能打，反而以为哪里不对。
+ */
+function applyPlatformHints(): void {
+  if (!input.fullKeyboard) return;
+  $('foot-keys').textContent = '整个键盘的字母都能当点按用';
+  $('tut-key-row').innerHTML =
+    '<td><kbd>A</kbd>–<kbd>Z</kbd></td><td>整个键盘的字母都能当点按用（一只手能盖的范围比 D F J K 大得多），' +
+    '滑动音符也按一下就行 —— 键盘做不出「划一下」的动作，这里就不要求了</td>';
+  $('tut-restart-row').innerHTML =
+    '<td>暂停菜单</td><td>从头重来（整键盘模式下 R 也算点按，不再重来，免得打歌时误触）</td>';
 }
 
 // 拖放：在任何画面都能用，松手就直接开始
@@ -856,7 +874,8 @@ window.addEventListener('keydown', (event) => {
     return;
   }
   if (screen !== 'play') return;
-  if (event.key === 'r') {
+  // 整键盘模式下 R 也是一个点按键，不再当「从头重来」（打歌时误触太致命）
+  if (event.key === 'r' && !input.fullKeyboard) {
     restartSession();
     clock.seek(0);
     void resumeGame();
@@ -1084,6 +1103,7 @@ window.addEventListener('resize', () => {
 renderChartList();
 updateLayout();
 fillTutorial();
+applyPlatformHints();
 setAccountMode('login');
 showScreen('home');
 // ticker 在菜单画面不需要跑，进游玩画面时再启
