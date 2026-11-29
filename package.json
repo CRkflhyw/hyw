@@ -11,7 +11,9 @@
     "check": "tsc --noEmit",
     "check:judgment": "rolldown tools/judgment-check.ts -o .tmp/judgment-check.mjs --format esm --platform node && node .tmp/judgment-check.mjs",
     "check:text": "rolldown tools/text-check.ts -o .tmp/text-check.mjs --format esm --platform node && node .tmp/text-check.mjs",
-    "mobile:sync": "npm run build && cap sync"
+    "mobile:sync": "npm run build && cap sync",
+    "exe": "node tools/build-exe.mjs",
+    "exe:fast": "electron-builder --win portable"
   },
   "dependencies": {
     "fflate": "^0.8.3",
@@ -22,7 +24,35 @@
     "@capacitor/cli": "^8.6.3",
     "@capacitor/core": "^8.6.3",
     "@capacitor/ios": "^8.6.3",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
     "typescript": "^7.0.2",
     "vite": "^8.3.4"
+  },
+  "allowScripts": {
+    "electron-winstaller": false
+  },
+  "main": "electron/main.cjs",
+  "build": {
+    "appId": "com.crkfl.hyw",
+    "productName": "hyw",
+    "directories": {
+      "output": "dist-exe",
+      "buildResources": "electron"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json",
+      "!node_modules/**/*"
+    ],
+    "win": {
+      "target": [
+        "portable"
+      ]
+    },
+    "portable": {
+      "artifactName": "hyw-win-portable.exe"
+    }
   }
 }

@@ -2,6 +2,12 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
   /*
+   * 资源用相对路径引用。桌面版（Electron）通过自定义协议加载 index.html，
+   * 绝对路径（/assets/...）在那里解析不到；相对路径在网页、Capacitor、Electron 里都成立。
+   */
+  base: './',
+
+  /*
    * 打包产物的预览服务器：给「别的设备/外网访问」用。
    * 开发服务器走隧道不现实（每个模块一次请求、还有几 MB 的预打包依赖），
    * 而打包产物只有几个请求，手机和隧道都轻松。

@@ -113,6 +113,65 @@ jobs:
               --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
           fi
 
+  windows:
+    name: Windows 单文件 exe
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    env:
+      # Electron 的二进制和 electron-builder 用的 nsis/7zip 都从国内镜像拉，快很多
+      ELECTRON_MIRROR: https://registry.npmmirror.com/-/binary/electron/
+      ELECTRON_BUILDER_BINARIES_MIRROR: https://registry.npmmirror.com/-/binary/electron-builder-binaries/
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 装依赖并打包 exe
+        run: |
+          npm ci
+          npm run exe
+
+      - name: 看包里有哪些谱面（Algebra 不该在里面）
+        shell: cmd
+        continue-on-error: true
+        run: npx asar list dist-exe/win-unpacked/resources/app.asar | findstr /I ".pez"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hyw-windows-exe
+          path: dist-exe/hyw-win-portable.exe
+
+      - name: 发 Release（只在推 tag 时跑）
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ASSET="hyw-${GITHUB_REF_NAME}-win.exe"
+          cp dist-exe/hyw-win-portable.exe "$ASSET"
+          printf '%s\n' \
+            'Windows 单文件版（免安装，双击即玩）。' \
+            '' \
+            '谱面只有 Celd 一张。' \
+            > notes-win.md
+          for attempt in 1 2 3 4 5; do
+            if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              gh release upload "$GITHUB_REF_NAME" "$ASSET" --clobber --repo "$GITHUB_REPOSITORY" && exit 0
+            else
+              gh release create "$GITHUB_REF_NAME" "$ASSET" \
+                --title "$GITHUB_REF_NAME" --notes-file notes-win.md \
+                --repo "$GITHUB_REPOSITORY" && exit 0
+            fi
+            echo "第 $attempt 次没成功，等 15 秒重试"
+            sleep 15
+          done
+          echo "::error::五次都没能把 exe 挂进 Release"
+          exit 1
+
   ios:
     name: iOS 未签名 IPA
     runs-on: macos-latest

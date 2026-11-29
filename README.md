@@ -8,10 +8,12 @@ Phigros 谱面预览与游玩 —— 在浏览器里导入 `.pez` 谱面包，�
 
 | 平台 | 下载 | 说明 |
 | --- | --- | --- |
-| Android | [Releases 里的 `hyw-*.apk`](https://github.com/CRkflhyw/hyw/releases/latest) | 手机开「允许安装未知来源」直接装；Release 的附件**不用登录**也能下 |
+| Windows | [Releases 里的 `hyw-*-win.exe`](https://github.com/CRkflhyw/hyw/releases/latest) | 单文件免安装，双击即玩（Electron 打包，108 MB） |
+| Android | [Releases 里的 `hyw-*.apk`](https://github.com/CRkflhyw/hyw/releases/latest) | 手机开「允许安装未知来源」直接装 |
 | iPhone | 仓库根目录的 [`hyw-unsigned.ipa`](hyw-unsigned.ipa) | **未签名**，用 Sideloadly / AltStore 配自己的 Apple ID 重签后安装（免费 Apple ID 签名 7 天有效）；装了 TrollStore 的设备可以直接装 |
 
-两个包里都只有 `Celd` 一张谱面（第三方的 `Algebra.pez` 既没进仓库也没进包）。想自己重新打，见下面的「打包成手机 App」。
+Release 的附件**不用登录 GitHub** 就能下载。三个包里都只有 `Celd` 一张谱面
+（第三方的 `Algebra.pez` 既没进仓库也没进包）。想自己重新打，见下面的「打包成 App」。
 
 ## 功能
 
@@ -131,26 +133,41 @@ hyw.lineInfo(0)               // 第 0 条判定线当前的 scaleX/scaleY、alp
 - ⚠️ 对外分享前先把 `charts/` 里**第三方谱面**（例如测试用的 `Algebra.pez`）挪走再 `npm run build`，
   否则对方能直接下载到别人的谱。
 
-## 打包成手机 App（APK / IPA）
+## 打包成 App（Windows / APK / IPA）
 
-用 Capacitor 把网页版包进原生壳，构建在 **GitHub Actions** 上跑（Windows 上做不了 IPA，
-苹果的工具链只在 macOS；云端一次把两个包都出了）。
+桌面版用 **Electron**，手机版用 **Capacitor**，都在 **GitHub Actions** 上构建（Windows 上做不了 IPA，
+苹果的工具链只在 macOS；推一个 `v*` 标签就三个包一起出）。
 
-**怎么出包**：到仓库的 Actions 页面点「打包 App → Run workflow」，或者推一个 `v*` 标签。跑完在
-那次 run 的页面底部 **Artifacts** 里下载：
+**Windows 单文件 exe**：
+
+```bash
+npm run exe        # 构建 + 打包，产物在 dist-exe/hyw-win-portable.exe（约 108 MB）
+```
+
+想快速试跑（不打包，直接开窗口）：`npx electron .`；加 `HYW_SMOKE=1` 会在启动后把页面状态打印出来再退出，
+用来在没有界面的环境里验证包能不能跑（CI 里就是这么验的）。
+
+桌面版有两个坑已经处理掉了：① 页面用自定义协议 `app://` 加载，因为 `file://` 下 Chromium 会因 CORS
+拒绝加载 ES module（白屏）；② 构建脚本 `tools/build-exe.mjs` 会在构建**期间**把 `charts/Algebra.pez`
+临时挪走，保证 exe 里只有 `Celd`。
+
+**手机包**：到 Actions 页面点「打包 App → Run workflow」，或者推 `v*` 标签。跑完在那次 run 的页面底部
+**Artifacts** 里下载（推标签时也会自动挂到 Releases，不用登录就能下）：
 
 - `hyw-android-apk` → `app-debug.apk`，debug 签名，手机开「允许安装未知来源」就能直接装
 - `hyw-ios-ipa` → **未签名**的 ipa。iOS 必须签名才能装，用 AltStore / Sideloadly 这类工具
   （免费 Apple ID 就行，签名 7 天有效）重签后再装；不能直接拖进 Finder
+- `hyw-windows-exe` → 单文件免安装 exe
 
-**推 `v*` 标签时还会自动发 Release**：APK 以 `hyw-<标签名>.apk` 的名字挂到
-[Releases](https://github.com/CRkflhyw/hyw/releases) 上。Artifacts 要登录 GitHub 才能下载，
-Release 里的附件谁都能直接下 —— 分享的时候给这个链接就行，手机上点开就能装。
-（`workflow_dispatch` 手动触发的构建没有 tag，不会发 Release，只在 Artifacts 里。）
+**推 `v*` 标签时还会自动发 Release**：三个包分别以 `hyw-<标签名>.apk`、`hyw-<标签名>-unsigned.ipa`、
+`hyw-<标签名>-win.exe` 的名字挂到 [Releases](https://github.com/CRkflhyw/hyw/releases) 上。
+Artifacts 要登录 GitHub 才能下载，Release 里的附件谁都能直接下 —— 分享的时候给这个链接就行，
+手机上点开就能装。（`workflow_dispatch` 手动触发的构建没有 tag，不会发 Release，只在 Artifacts 里。）
 
 **包里有什么**：`webDir` 是 `dist/`，也就是构建时 `charts/` 目录里的谱面。仓库里只提交了
 `Celd.pez`，`Algebra.pez` 是第三方谱面、已被 `.gitignore` 排除 —— 所以从仓库构建出来的包里
-**只有 Celd，没有 Algebra**（当前产物：APK 6.4 MB、IPA 3.4 MB；真混进 18 MB 的 Algebra 不可能这么小）。
+**只有 Celd，没有 Algebra**（当前产物：APK 6.7 MB、IPA 3.4 MB、exe 108 MB；真混进 18 MB 的
+Algebra 不可能这么小）。
 
 **想在自己机器上打 APK**（需要 JDK 17+ 和 Android SDK）：
 
