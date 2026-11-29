@@ -149,6 +149,7 @@ function updateLayout(): void {
 }
 
 function updateChartInfo(): void {
+  updatePlayLabels();
   if (!chart) {
     infoEl.hidden = true;
     return;
@@ -160,23 +161,30 @@ function updateChartInfo(): void {
   const compact = infoEl.dataset.placement === 'bar';
   const best = bestRecord(chartIdOf(chart));
   const bestLine = best ? `最好 ${best.score} · ${best.rank}` : '还没有成绩';
+  // 歌名和难度挪到画面左下 / 右下两角了，这里不再重复
   $('info').innerHTML = compact
     ? `
-    <div class="title">${escapeHtml(chart.meta.name)}</div>
-    <div class="sub">${escapeHtml(chart.meta.level)}</div>
     <div class="sub">${escapeHtml(chart.meta.charter)}</div>
     <div class="dim">${escapeHtml(chart.meta.composer)}</div>
     <div class="dim">${chart.totalNotes} 音符 · ${bpm} BPM</div>
     <div class="dim">${bestLine}</div>
   `
     : `
-    <div class="title">${escapeHtml(chart.meta.name)}</div>
-    <div class="sub">${escapeHtml(chart.meta.level)} · ${escapeHtml(chart.meta.charter)} · ${escapeHtml(chart.meta.composer)}</div>
+    <div class="sub">${escapeHtml(chart.meta.charter)} · ${escapeHtml(chart.meta.composer)}</div>
     <div class="sub">${chart.lines.length} 条判定线 · ${chart.totalNotes} 音符 · 最大连击 ${chart.maxCombo} · ${bpm} BPM</div>
     <div class="dim">${escapeHtml(chartName)} · ${beats.toFixed(1)} 拍 · 偏移 ${(settings.offset * 1000).toFixed(0)}ms · ${bestLine}</div>
   `;
-  // 打歌时把这块收起来（原版界面上没有它），暂停后再显出来
-  infoEl.hidden = clock.isPlaying;
+  infoEl.hidden = false;
+  updateInfoFade();
+}
+
+/**
+ * 信息框浮在画面上时（窗口太窄、塞不进留白）打歌会压住音符，
+ * 所以那种情况下播放中就把它淡到几乎看不见；挪进留白里的则一直显示。
+ */
+function updateInfoFade(): void {
+  const dim = chart !== null && infoEl.dataset.placement === 'overlay' && clock.isPlaying ? '1' : '0';
+  if (infoEl.dataset.dim !== dim) infoEl.dataset.dim = dim;
 }
 
 // —————————————— 谱面列表 ——————————————
@@ -309,7 +317,6 @@ function startPlaying(): void {
   showScreen('play');
   restartSession();
   clock.seek(0);
-  showTitleCard();
   void clock.resume().then(() => {
     clock.play(0);
     syncPauseUi();
@@ -322,19 +329,20 @@ const lastHudPaint = { score: -1, combo: -1, counts: '', grade: '', rank: '', ac
 /** 连击停了一会儿就淡掉（原版也是这样），免得它一直杵在画面中间 */
 let comboChangedAt = 0;
 const COMBO_IDLE_MS = 1800;
-/** 开场曲名显示多久 */
-const TITLE_MS = 2600;
-let titleShownAt = 0;
 
-function showTitleCard(): void {
-  const el = $('play-title');
-  $('play-title-name').textContent = chart?.meta.name ?? '';
-  $('play-title-level').textContent = chart
-    ? `${chart.meta.level} · ${chart.meta.charter}`
-    : '';
-  el.dataset.dim = '0';
-  el.hidden = false;
-  titleShownAt = performance.now();
+/** 左下角歌名、右下角难度。信息框里不再重复这两样，所以它俩一直挂着。 */
+function updatePlayLabels(): void {
+  const nameEl = $('play-name');
+  const levelEl = $('play-level');
+  if (!chart) {
+    nameEl.hidden = true;
+    levelEl.hidden = true;
+    return;
+  }
+  nameEl.textContent = chart.meta.name;
+  levelEl.textContent = chart.meta.level;
+  nameEl.hidden = false;
+  levelEl.hidden = false;
 }
 
 function renderGameHud(force = false): void {
@@ -351,13 +359,6 @@ function renderGameHud(force = false): void {
   hud.hidden = false;
 
   const s = session.stats;
-  const titleEl = $('play-title');
-  if (!titleEl.hidden && performance.now() - titleShownAt > TITLE_MS) {
-    titleEl.dataset.dim = '1';
-    // 淡完再彻底收起来，免得它的透明层还挡着
-    if (performance.now() - titleShownAt > TITLE_MS + 800) titleEl.hidden = true;
-  }
-
   if (force || s.score !== lastHudPaint.score) {
     $('score').textContent = String(s.score).padStart(7, '0');
     lastHudPaint.score = s.score;
@@ -437,7 +438,6 @@ async function resumeGame(): Promise<void> {
     // 打完之后再按继续就从头来
     clock.seek(0);
     restartSession();
-    showTitleCard();
   }
   clock.play(clock.seconds);
   syncPauseUi();
@@ -795,7 +795,6 @@ $('pause-resume').addEventListener('click', () => void resumeGame());
 $('pause-restart').addEventListener('click', () => {
   restartSession();
   clock.seek(0);
-  showTitleCard();
   void resumeGame();
 });
 $('pause-settings').addEventListener('click', () => openSettings('play'));
@@ -860,7 +859,6 @@ window.addEventListener('keydown', (event) => {
   if (event.key === 'r') {
     restartSession();
     clock.seek(0);
-    showTitleCard();
     void resumeGame();
   } else if (event.key === 'Escape') {
     if (clock.isPlaying) pauseGame();
@@ -907,6 +905,7 @@ app.ticker.add(() => {
   if (now - lastHudAt < 50) return;
   lastHudAt = now;
 
+  updateInfoFade();
   renderGameHud();
 });
 

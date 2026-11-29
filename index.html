@@ -122,7 +122,8 @@
           <section class="tut-block">
             <h3>界面上的几样东西</h3>
             <ul class="tut-list">
-              <li><b>左上角</b>是分数和评级，<b>正上方</b>是连击，命中时中间会跳出 Perfect / Good / Miss。</li>
+              <li><b>左上角</b>是分数、评级和准确率，<b>正上方</b>是连击，命中时中间会跳出 Perfect / Good / Miss。</li>
+              <li><b>左下角</b>是歌名、<b>右下角</b>是难度；左侧留白里的信息框写着谱师、音符数、BPM 和本机最好成绩。</li>
               <li><b>暂停</b>：右上角的按钮或空格。暂停后可以继续、重来、进设置或回主菜单。</li>
               <li><b>结算</b>：游玩模式打完一首会出结算页，写着分数、评级、准确率、各判定数量和最大连击。</li>
               <li><b>演示模式</b>（在设置里）：打开后进谱面只播放、不判定，用来检查谱面写出来的观感。</li>
@@ -151,11 +152,9 @@
 
     <!-- —————————————— 游玩 —————————————— -->
     <section id="screen-play" class="screen">
-      <!-- 开场显示曲名，几秒后自己淡掉，和原版一样 -->
-      <div id="play-title" class="play-title" hidden>
-        <span id="play-title-name"></span>
-        <span id="play-title-level"></span>
-      </div>
+      <!-- 歌名在左下角、难度在右下角；信息框里就不重复这两样了 -->
+      <div id="play-name" class="play-corner name" hidden></div>
+      <div id="play-level" class="play-corner level" hidden></div>
 
       <div id="hud" class="hud" hidden>
         <div class="hud-left">

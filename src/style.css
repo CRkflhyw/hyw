@@ -452,37 +452,35 @@ button:hover {
   background: rgba(24, 32, 46, 0.7);
 }
 
-/* 开场曲名：和原版一样只显示几秒，然后淡掉 */
-.play-title {
+/*
+ * 左下角歌名 / 右下角难度。
+ * 放在游玩区**里面**的两个角上（留白里是信息框的地盘），
+ * left/right 加上 --scene-bar 才不会跑到留白里去。
+ */
+.play-corner {
   position: fixed;
-  top: 12%;
-  left: 50%;
-  transform: translateX(-50%);
+  bottom: 14px;
   z-index: 2;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  text-align: center;
   pointer-events: none;
-  transition: opacity 0.6s ease;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.8);
+  max-width: 46vw;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
-.play-title[data-dim="1"] {
-  opacity: 0;
-}
-
-.play-title #play-title-name {
-  font-size: 20px;
-  font-weight: 600;
-  color: #eef4ff;
-  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.75);
-}
-
-.play-title #play-title-level {
-  font-size: 12px;
+.play-corner.name {
+  left: calc(var(--scene-bar, 0px) + 18px);
+  font-size: 13px;
   color: #9db2d0;
-  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.75);
+}
+
+.play-corner.level {
+  right: calc(var(--scene-bar, 0px) + 18px);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: #8b9db8;
+  font-variant-numeric: tabular-nums;
 }
 
 /* 演示模式的角标：免得忘了自己在观赏，还奇怪怎么没判定 */
@@ -717,11 +715,14 @@ kbd {
 
 /* —————————————— 游玩 HUD（位置照原版摆） —————————————— */
 
-/* 左上角：分数 + 实时评级 + 准确率 */
+/*
+ * 左上角：分数 + 实时评级 + 准确率。
+ * left 要加上留白宽度 —— 留白里是谱面信息框，不挪进来的话分数会被它压住。
+ */
 .hud {
   position: fixed;
   top: 16px;
-  left: 20px;
+  left: calc(var(--scene-bar, 0px) + 18px);
   z-index: 2;
   display: flex;
   flex-direction: column;
@@ -763,7 +764,7 @@ kbd {
 #combo {
   position: fixed;
   z-index: 2;
-  top: 25%;
+  top: 6%;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
