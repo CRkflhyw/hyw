@@ -116,6 +116,9 @@ jobs:
   ios:
     name: iOS 未签名 IPA
     runs-on: macos-latest
+    # 打 tag 时把 ipa 也挂进 Releases（和 APK 共用同一个 Release，谁先跑完谁创建）
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -174,3 +177,32 @@ jobs:
         with:
           name: hyw-ios-ipa
           path: ${{ runner.temp }}/hyw-unsigned.ipa
+
+      # 和 Android 那条一样发进 Release：Artifacts 要登录才能下，Release 的附件不用
+      # 两个 job 并行，Release 可能由对方创建 —— 所以用重试循环兜住这个竞态
+      - name: 发 Release（只在推 tag 时跑）
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP"
+          ASSET="hyw-${GITHUB_REF_NAME}-unsigned.ipa"
+          cp hyw-unsigned.ipa "$ASSET"
+          printf '%s\n' \
+            "iPhone 安装包（**未签名**）。" \
+            "" \
+            "用 Sideloadly / AltStore 用自己的 Apple ID 重签后安装（免费 Apple ID 签名 7 天有效）；" \
+            "装了 TrollStore 的设备可以直接装。包里只有 Celd 一张谱面。" \
+            > notes-ios.md
+          for attempt in 1 2 3 4 5; do
+            if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+              gh release upload "$GITHUB_REF_NAME" "$ASSET" --clobber && exit 0
+            else
+              gh release create "$GITHUB_REF_NAME" "$ASSET" \
+                --title "$GITHUB_REF_NAME" --notes-file notes-ios.md && exit 0
+            fi
+            echo "第 $attempt 次没成功（可能 Release 正在被 Android 那条创建），等 15 秒重试"
+            sleep 15
+          done
+          echo "::error::五次都没能把 ipa 挂进 Release"
+          exit 1
