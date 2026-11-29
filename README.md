@@ -149,6 +149,30 @@ cd android && ./gradlew assembleDebug     # 产物在 app/build/outputs/apk/debu
 `android/` 和 `ios/` 是 `cap add` 生成的，没进仓库（CI 每次自己生成）。
 打包前记得确认 `charts/` 里没有不想公开的谱面 —— 本地构建不会像 CI 那样自动排除它们。
 
+### 签名
+
+**Android** 分两种：
+
+- 仓库配了 4 个 Secrets（`ANDROID_KEYSTORE_BASE64`、`ANDROID_STORE_PASSWORD`、
+  `ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`）→ 打 **release 签名版**，签名固定，
+  装过一次之后新版本可以直接覆盖安装
+- 没配 → 退回 debug 版：能装，但 CI 每次都在新容器里生成调试密钥，
+  **每次的签名都不一样**，覆盖安装要先卸载
+
+签名配置没有直接写在 `android/app/build.gradle` 里（那个目录是 CI 现生成的），
+而是由 `tools/patch-android-signing.mjs` 在 `cap add android` 之后注入，参数全部从环境变量读；
+同一个脚本还把 `versionCode` 绑到 CI 的 run number 上，保证版本号每次都往上加。
+
+**iOS** 的签名必须用**自己的 Apple 账号**（证书要联网向苹果申请、还要绑定设备），所以这一步替不了，
+两条路：
+
+- **免费 Apple ID**：用 [Sideloadly](https://sideloadly.io/) 或 AltStore，把 CI 出的**未签名 ipa**
+  拖进去，登录自己的 Apple ID，它会自动申请证书并安装到手机上（签名 7 天有效，过期重装一次）
+- **付费开发者账号**（99 美元/年）：可以在 CI 里全自动签名 —— 把证书(.p12)、描述文件、
+  App Store Connect API key 放进 Secrets，再用 `xcodebuild -exportArchive` 导出
+
+装了 TrollStore（只支持部分 iOS 版本）的设备可以直接装未签名的 ipa，不需要任何账号。
+
 ## 许可证
 
 源代码以 **MIT** 许可证授权，见 [LICENSE](LICENSE)。

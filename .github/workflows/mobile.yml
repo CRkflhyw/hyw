@@ -10,6 +10,10 @@ jobs:
   android:
     name: Android APK
     runs-on: ubuntu-latest
+    env:
+      # 每次构建都往上加，装过一次之后才能覆盖安装（签名一致的前提下）
+      HYW_VERSION_CODE: ${{ github.run_number }}
+      HYW_VERSION_NAME: ${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}.${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
 
@@ -32,20 +36,52 @@ jobs:
         run: |
           npx cap add android
           npx cap sync android
+          node tools/patch-android-signing.mjs
 
-      - name: 打出 debug APK
+      - name: 还原签名密钥（配了 Secrets 才有）
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_STORE_PW: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KS_KEY_PW: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            printf '%s' "$KS_B64" | base64 -d > "$RUNNER_TEMP/hyw-release.jks"
+            {
+              echo "HYW_KEYSTORE_PATH=$RUNNER_TEMP/hyw-release.jks"
+              echo "HYW_STORE_PASSWORD=$KS_STORE_PW"
+              echo "HYW_KEY_ALIAS=$KS_ALIAS"
+              echo "HYW_KEY_PASSWORD=$KS_KEY_PW"
+              echo "want_release=1"
+            } >> "$GITHUB_ENV"
+            echo "::notice::检测到签名密钥，这次打 release 签名包"
+          else
+            echo "::notice::没有配置 ANDROID_KEYSTORE_BASE64，这次打 debug 包（能直接装，但每次 CI 的调试签名都不同，覆盖安装需要先卸载）"
+          fi
+
+      - name: 打 APK（有密钥就出签名版，否则 debug 版）
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          if [ "$want_release" = "1" ]; then
+            ./gradlew assembleRelease --no-daemon
+          else
+            ./gradlew assembleDebug --no-daemon
+          fi
 
       - name: 确认包里有哪些谱面（Algebra 不该在里面）
         run: ls -la android/app/src/main/assets/public/assets/*.pez
 
+      - name: 报告 APK 的签名与版本
+        run: |
+          APK=$(find android/app/build/outputs/apk -name '*.apk' | head -1)
+          echo "APK: $APK"
+          "$ANDROID_HOME"/build-tools/*/aapt2 dump badging "$APK" 2>/dev/null | head -3 || true
+
       - uses: actions/upload-artifact@v4
         with:
           name: hyw-android-apk
-          path: android/app/build/outputs/apk/debug/*.apk
+          path: android/app/build/outputs/apk/**/*.apk
 
   ios:
     name: iOS 未签名 IPA
