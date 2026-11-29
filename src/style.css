@@ -45,7 +45,11 @@ body::before {
 }
 
 body[data-screen="home"] #screen-home,
-body[data-screen="import"] #screen-import {
+body[data-screen="import"] #screen-import,
+body[data-screen="tutorial"] #screen-tutorial,
+body[data-screen="settings"] #screen-settings,
+body[data-screen="account"] #screen-account,
+body[data-screen="result"] #screen-result {
   display: flex;
 }
 
@@ -408,70 +412,139 @@ button:hover {
   font-size: 11px;
 }
 
-#play-back {
+/*
+ * 游玩时画面上只剩「暂停」一个按钮，其余控件收进暂停浮层。
+ *
+ * 原版 Phigros 打歌时没有任何调节控件（也就没有那条横在底部的进度条），
+ * 这里跟着去掉：进度条既压住音符，又是一大片判定死区。
+ * 需要跳时间的话键盘还有 ← →（见教程里的说明）。
+ */
+.pause-btn {
   position: fixed;
   top: 14px;
   right: 14px;
-  z-index: 2;
+  z-index: 3;
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border: 1px solid rgba(150, 180, 220, 0.3);
+  border-radius: 12px;
+  background: rgba(14, 18, 28, 0.55);
+  color: #dcecff;
+  backdrop-filter: blur(6px);
+  cursor: pointer;
 }
 
-/*
- * 控制栏。
- *
- * 它原来是一整条带背景的面板，横在画面底部 —— 那既压住音符，又是一大片判定死区
- * （Phigros 点哪里都算，面板会吃掉落在上面的点按）。
- * 现在容器不吃事件、也没有背景，只有真正可交互的控件浮在那儿。
- */
-#controls {
+.pause-btn span {
+  display: block;
+  width: 4px;
+  height: 16px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+.pause-btn:hover {
+  border-color: rgba(190, 215, 255, 0.6);
+  background: rgba(24, 32, 46, 0.7);
+}
+
+/* 开场曲名：和原版一样只显示几秒，然后淡掉 */
+.play-title {
   position: fixed;
-  bottom: 14px;
+  top: 12%;
   left: 50%;
   transform: translateX(-50%);
   z-index: 2;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 10px;
-  padding: 0;
-  font-variant-numeric: tabular-nums;
-  pointer-events: none;
-}
-
-#controls > * {
-  pointer-events: auto;
-}
-
-/* 纯装饰的元素别占着判定区 */
-#controls .spacer,
-#controls label {
-  pointer-events: none;
-}
-
-#controls button {
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(6px);
-}
-
-#seek {
-  width: min(38vw, 380px);
-  accent-color: #7cc4ff;
-  cursor: pointer;
-}
-
-#time {
-  color: #c3d4ea;
-  /* 固定宽度，避免读数变化时把整条控制栏挤得左右移动 */
-  width: 18ch;
+  gap: 2px;
   text-align: center;
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9);
+  pointer-events: none;
+  transition: opacity 0.6s ease;
 }
 
-.spacer {
-  width: 12px;
+.play-title[data-dim="1"] {
+  opacity: 0;
 }
 
-#controls label {
+.play-title #play-title-name {
+  font-size: 20px;
+  font-weight: 600;
+  color: #eef4ff;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.75);
+}
+
+.play-title #play-title-level {
+  font-size: 12px;
   color: #9db2d0;
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9);
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.75);
+}
+
+/* 演示模式的角标：免得忘了自己在观赏，还奇怪怎么没判定 */
+.watch-badge {
+  position: fixed;
+  top: 62px;
+  right: 16px;
+  z-index: 2;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(150, 180, 220, 0.28);
+  background: rgba(14, 18, 28, 0.55);
+  color: #9db2d0;
+  font-size: 11px;
+  pointer-events: none;
+}
+
+/* —————————————— 暂停浮层 —————————————— */
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(6, 8, 13, 0.62);
+  backdrop-filter: blur(3px);
+}
+
+.overlay-card {
+  width: min(90vw, 380px);
+  padding: 22px 22px 18px;
+  border-radius: 18px;
+  border: 1px solid rgba(140, 170, 220, 0.18);
+  background: rgba(16, 20, 30, 0.92);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  text-align: center;
+}
+
+.overlay-card h2 {
+  font-size: 17px;
+  font-weight: 600;
+  color: #dcecff;
+}
+
+.overlay-note {
+  margin-top: 6px;
+  color: #8b9db8;
+  font-size: 12px;
+  min-height: 18px;
+}
+
+.overlay-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.overlay-actions button {
+  width: 100%;
 }
 
 /* —————————————— 新手教程 —————————————— */
@@ -642,72 +715,108 @@ kbd {
   margin-top: 4px;
 }
 
-/* —————————————— 游玩 HUD —————————————— */
+/* —————————————— 游玩 HUD（位置照原版摆） —————————————— */
 
-#hud {
+/* 左上角：分数 + 实时评级 + 准确率 */
+.hud {
   position: fixed;
-  top: 14px;
-  left: 50%;
-  transform: translateX(-50%);
+  top: 16px;
+  left: 20px;
   z-index: 2;
-  padding: 8px 18px;
-  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.75);
 }
 
-.hud-top {
+.hud-left {
   display: flex;
   align-items: baseline;
-  gap: 12px;
-  justify-content: center;
+  gap: 8px;
 }
 
 #score {
-  font-size: 22px;
-  font-weight: 600;
-  color: #dcecff;
-  letter-spacing: 0.04em;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #f2f7ff;
 }
 
-#rank {
+.hud-rank {
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 700;
   color: #7cc4ff;
 }
 
-.hud-counts {
-  margin-top: 2px;
+.hud-acc {
   font-size: 12px;
-  color: #8b9db8;
+  color: #9db2d0;
 }
 
-/* 连击数字：要大、要居中、还不能挡住音符 */
+/*
+ * 正上方：连击。
+ * 原版的连击只在「还在连」的时候亮着，停下就淡掉 —— 用 data-idle 控制，
+ * 不然它会一直杵在画面中间挡音符。
+ */
 #combo {
   position: fixed;
   z-index: 2;
-  top: 22%;
+  top: 25%;
   left: 50%;
   transform: translateX(-50%);
-  font-size: 62px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: rgba(220, 236, 255, 0.42);
-  text-shadow: 0 2px 24px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   pointer-events: none;
+  transition: opacity 0.45s ease;
+  text-shadow: 0 2px 24px rgba(0, 0, 0, 0.6);
+}
+
+#combo[data-idle="1"] {
+  opacity: 0.15;
+}
+
+#combo b {
+  font-size: 58px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: rgba(232, 244, 255, 0.94);
+}
+
+#combo span {
+  font-size: 11px;
+  letter-spacing: 0.32em;
+  color: rgba(200, 220, 245, 0.6);
+}
+
+/* 数字变化时轻轻弹一下 */
+#combo[data-bump="1"] b {
+  animation: combo-bump 0.18s ease-out;
+}
+
+@keyframes combo-bump {
+  from {
+    transform: scale(1.16);
+  }
+  to {
+    transform: scale(1);
+  }
 }
 
 #judge-text {
   position: fixed;
   z-index: 2;
-  top: 36%;
+  top: 38%;
   left: 50%;
   transform: translateX(-50%);
-  font-size: 19px;
+  font-size: 20px;
   font-weight: 600;
-  letter-spacing: 0.08em;
-  color: #9be7ff;
-  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.6);
+  letter-spacing: 0.1em;
+  color: #bdf0ff;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.7);
   pointer-events: none;
 }
 
@@ -716,7 +825,7 @@ kbd {
 }
 
 #judge-text[data-grade="2"] {
-  color: #ff6b6b;
+  color: #ff7a7a;
 }
 
 /* —————————————— 提示条 —————————————— */
@@ -754,4 +863,401 @@ body.dragging::after {
   color: #cfe4ff;
   background: rgba(20, 40, 70, 0.55);
   border: 3px dashed rgba(140, 190, 255, 0.6);
+}
+
+/* —————————————— 设置 / 账号 / 结算 —————————————— */
+
+/*
+ * 这三个画面都是「居中一列卡片」，一起写上。
+ * 内容可能比一屏高（手机上尤其），所以自己滚，不跟着 body 滚。
+ */
+#screen-settings,
+#screen-account,
+#screen-result {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  align-items: flex-start;
+  justify-content: center;
+  overflow-y: auto;
+  padding: 28px 20px 48px;
+}
+
+.settings-inner,
+.account-inner {
+  width: min(94vw, 620px);
+}
+
+.setting-block {
+  margin-bottom: 14px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: rgba(16, 20, 30, 0.72);
+  border: 1px solid rgba(140, 170, 220, 0.16);
+  backdrop-filter: blur(8px);
+}
+
+.setting-block h3 {
+  font-size: 15px;
+  font-weight: 600;
+  color: #cfe4ff;
+  margin-bottom: 6px;
+}
+
+.setting-note {
+  font-size: 12px;
+  line-height: 1.7;
+  color: #8b9db8;
+}
+
+.setting-note code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(30, 44, 66, 0.75);
+  font-size: 11px;
+}
+
+.setting-actions,
+.calib-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+/* 偏移：左右两个圆钮夹一个数字输入 */
+.offset-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.round {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid rgba(150, 180, 220, 0.3);
+  background: rgba(30, 44, 66, 0.7);
+  color: #dcecff;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.round:hover {
+  border-color: rgba(190, 215, 255, 0.6);
+}
+
+.offset-value {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: rgba(10, 14, 22, 0.6);
+  border: 1px solid rgba(140, 170, 220, 0.18);
+}
+
+.offset-value input {
+  width: 78px;
+  border: 0;
+  background: transparent;
+  color: #eef4ff;
+  font: inherit;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.offset-value input:focus {
+  outline: none;
+}
+
+.offset-value span {
+  font-size: 12px;
+  color: #8b9db8;
+}
+
+/* 校准区 */
+.calib-area {
+  margin-top: 10px;
+}
+
+.calib-status {
+  margin-top: 8px;
+  font-size: 13px;
+  color: #a8bbd4;
+  min-height: 20px;
+}
+
+/* 校准时的节拍指示：每一下「滴」都让它跳一下 */
+.calib-pulse {
+  width: 54px;
+  height: 54px;
+  margin: 10px auto 0;
+  border-radius: 50%;
+  border: 2px solid rgba(124, 196, 255, 0.55);
+  background: radial-gradient(circle, rgba(124, 196, 255, 0.25), transparent 70%);
+}
+
+.calib-pulse[data-hit="1"] {
+  animation: calib-hit 0.3s ease-out;
+}
+
+@keyframes calib-hit {
+  from {
+    transform: scale(1.45);
+    border-color: rgba(180, 230, 255, 0.95);
+  }
+  to {
+    transform: scale(1);
+    border-color: rgba(124, 196, 255, 0.55);
+  }
+}
+
+.switch-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 8px;
+  font-size: 13px;
+  color: #a8bbd4;
+  cursor: pointer;
+}
+
+.switch-row input {
+  width: 17px;
+  height: 17px;
+  margin-top: 2px;
+  accent-color: #7cc4ff;
+}
+
+.url-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.url-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(140, 170, 220, 0.22);
+  background: rgba(10, 14, 22, 0.6);
+  color: #eef4ff;
+  font: inherit;
+}
+
+.url-row input:focus {
+  outline: none;
+  border-color: rgba(124, 196, 255, 0.55);
+}
+
+.account-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.tab {
+  padding: 7px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(140, 170, 220, 0.22);
+  background: rgba(16, 20, 30, 0.6);
+  color: #8b9db8;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tab.active {
+  border-color: rgba(124, 196, 255, 0.6);
+  color: #dcecff;
+  background: rgba(40, 74, 112, 0.5);
+}
+
+.account-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: rgba(16, 20, 30, 0.72);
+  border: 1px solid rgba(140, 170, 220, 0.16);
+}
+
+.account-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  color: #8b9db8;
+}
+
+.account-form input {
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(140, 170, 220, 0.22);
+  background: rgba(10, 14, 22, 0.6);
+  color: #eef4ff;
+  font: inherit;
+}
+
+.account-form input:focus {
+  outline: none;
+  border-color: rgba(124, 196, 255, 0.55);
+}
+
+.account-message {
+  margin-top: 10px;
+  font-size: 12px;
+  min-height: 18px;
+  color: #ffb4b4;
+}
+
+.account-message[data-kind="ok"] {
+  color: #9be7ff;
+}
+
+.account-hello {
+  font-size: 14px;
+  color: #dcecff;
+  margin-bottom: 4px;
+}
+
+/* 结算页 */
+.result-inner {
+  width: min(94vw, 560px);
+}
+
+.result-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 6px;
+}
+
+.result-song h2 {
+  font-size: 20px;
+  font-weight: 600;
+  color: #eef4ff;
+}
+
+.result-song p {
+  margin-top: 2px;
+  font-size: 12px;
+  color: #8b9db8;
+}
+
+/* 评级字母：原版就是右下角一个大字母，这里放在标题右边 */
+.result-rank {
+  font-size: 54px;
+  font-weight: 700;
+  line-height: 1;
+  color: #7cc4ff;
+  text-shadow: 0 4px 30px rgba(80, 160, 255, 0.35);
+}
+
+.result-rank[data-rank="Phi"] {
+  color: #ffe9a8;
+  text-shadow: 0 4px 34px rgba(255, 214, 120, 0.45);
+}
+
+.result-rank[data-rank="F"] {
+  color: #ff8f8f;
+  text-shadow: 0 4px 30px rgba(255, 110, 110, 0.35);
+}
+
+.result-score {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+#result-score {
+  font-size: 44px;
+  font-weight: 700;
+  color: #f2f7ff;
+  letter-spacing: 0.02em;
+}
+
+.result-score-cap {
+  font-size: 13px;
+  color: #8b9db8;
+}
+
+.result-badge {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: rgba(255, 214, 120, 0.16);
+  border: 1px solid rgba(255, 214, 120, 0.45);
+  color: #ffe9a8;
+  font-size: 12px;
+}
+
+.result-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+  margin: 16px 0 12px;
+}
+
+.result-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(16, 20, 30, 0.72);
+  border: 1px solid rgba(140, 170, 220, 0.16);
+}
+
+.result-grid span {
+  font-size: 11px;
+  color: #8b9db8;
+}
+
+.result-grid b {
+  font-size: 17px;
+  font-weight: 600;
+  color: #dcecff;
+  font-variant-numeric: tabular-nums;
+}
+
+.result-note {
+  font-size: 12px;
+  color: #8b9db8;
+  min-height: 18px;
+}
+
+.result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.result-actions #result-retry {
+  flex: 1;
+}
+
+/* 小号按钮、链接样式的按钮 */
+.ghost.small {
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #7cc4ff;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }

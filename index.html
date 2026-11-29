@@ -27,13 +27,17 @@
             <span class="menu-label">新手教程</span>
             <span class="menu-note">音符类型、操作、判定与计分</span>
           </button>
+          <button id="go-settings" class="menu-item" type="button">
+            <span class="menu-label">设置</span>
+            <span class="menu-note">延迟、演示模式、账号</span>
+          </button>
           <button id="go-resume" class="menu-item" type="button" hidden>
             <span class="menu-label">继续游玩</span>
             <span class="menu-note" id="resume-note"></span>
           </button>
         </nav>
 
-        <p class="footnote">按空格开始/暂停　·　D F J K 也可以当点按用</p>
+        <p class="footnote">按空格开始/暂停　·　D F J K 也可以当点按用　·　<button id="go-account-quick" class="link" type="button">账号</button></p>
       </div>
     </section>
 
@@ -104,8 +108,8 @@
               <tr><td><kbd>空格</kbd></td><td>开始 / 暂停</td></tr>
               <tr><td><kbd>D</kbd> <kbd>F</kbd> <kbd>J</kbd> <kbd>K</kbd></td><td>也可以当点按用（键盘上打谱更方便）</td></tr>
               <tr><td><kbd>R</kbd></td><td>从头重来</td></tr>
-              <tr><td><kbd>Esc</kbd></td><td>返回主菜单</td></tr>
-              <tr><td>鼠标 / 手指</td><td>播放画面上点按；界面下方的控件不会被当成音符输入</td></tr>
+              <tr><td><kbd>Esc</kbd></td><td>暂停（暂停中再按一次回主菜单）</td></tr>
+              <tr><td>鼠标 / 手指</td><td>播放画面上点按；界面上的按钮不会被当成音符输入</td></tr>
             </table>
           </section>
 
@@ -118,8 +122,12 @@
           <section class="tut-block">
             <h3>界面上的几样东西</h3>
             <ul class="tut-list">
-              <li><b>游玩 / 观赏模式</b>：观赏模式只播放，不判定，用来检查谱面写出来的观感；游玩模式才有判定和结算。</li>
-              <li><b>偏移</b>：觉得音符总是早到或晚到，用 ± 微调，数值会记住。</li>
+              <li><b>左上角</b>是分数和评级，<b>正上方</b>是连击，命中时中间会跳出 Perfect / Good / Miss。</li>
+              <li><b>暂停</b>：右上角的按钮或空格。暂停后可以继续、重来、进设置或回主菜单。</li>
+              <li><b>结算</b>：游玩模式打完一首会出结算页，写着分数、评级、准确率、各判定数量和最大连击。</li>
+              <li><b>演示模式</b>（在设置里）：打开后进谱面只播放、不判定，用来检查谱面写出来的观感。</li>
+              <li><b>偏移</b>：觉得音符总是早到或晚到，去设置里微调，或者用「点四下」校准一次；数值会记住。</li>
+              <li><b>账号</b>：登录后成绩存在服务器上，电脑、手机、网页三端成绩互通（服务器地址也在设置里）。</li>
             </ul>
           </section>
 
@@ -130,6 +138,7 @@
               <li>判定线贴图、染色、扩展 <code>scaleX/scaleY</code> 拉伸、判定线上的文字都按 RPE 的规则还原；贴图是「1 像素 = 1 个坐标单位」。</li>
               <li>缩放按轴生效：<code>scaleX</code> 是长度、<code>scaleY</code> 是厚度。</li>
               <li>谱面用 <code>visibleTime</code> 为负或音符 <code>alpha=0</code> 藏起来的音符（上隐 / 全隐玩法）默认按游戏的表现不画出来；想核对它们的位置，可以在控制台执行 <code>hyw.showAllNotes(true)</code>。</li>
+              <li>检查谱面时可以按 <code>←</code> <code>→</code> 前后跳 5 秒（界面上去掉了进度条，键盘还留着这个口子）。</li>
             </ul>
           </section>
 
@@ -142,31 +151,182 @@
 
     <!-- —————————————— 游玩 —————————————— -->
     <section id="screen-play" class="screen">
-      <div id="info" class="panel" hidden></div>
-
-      <div id="hud" class="panel" hidden>
-        <div class="hud-top">
-          <span id="score">0000000</span>
-          <span id="rank">F</span>
-        </div>
-        <div id="counts" class="hud-counts"></div>
+      <!-- 开场显示曲名，几秒后自己淡掉，和原版一样 -->
+      <div id="play-title" class="play-title" hidden>
+        <span id="play-title-name"></span>
+        <span id="play-title-level"></span>
       </div>
 
-      <div id="combo" hidden></div>
+      <div id="hud" class="hud" hidden>
+        <div class="hud-left">
+          <span id="score">0000000</span>
+          <span id="rank" class="hud-rank">F</span>
+        </div>
+        <div class="hud-acc"><span id="acc">100.00%</span></div>
+      </div>
+
+      <div id="combo" hidden><b id="combo-num">0</b><span>连击</span></div>
       <div id="judge-text" hidden></div>
 
-      <button id="play-back" class="ghost" type="button">← 返回</button>
+      <div id="watch-badge" class="watch-badge" hidden>演示模式</div>
+      <button id="pause-btn" class="pause-btn" type="button" hidden aria-label="暂停">
+        <span></span><span></span>
+      </button>
 
-      <div id="controls" hidden>
-        <button id="play" type="button">播放</button>
-        <button id="restart" type="button">重来</button>
-        <button id="mode" type="button">游玩中</button>
-        <input id="seek" type="range" min="0" max="1" step="0.01" value="0" />
-        <span id="time">0:00.00 / 0:00.00</span>
-        <span class="spacer"></span>
-        <label>偏移</label>
-        <button id="offset-earlier" type="button">–</button>
-        <button id="offset-later" type="button">+</button>
+      <div id="info" class="panel" hidden></div>
+
+      <div id="pause-overlay" class="overlay" hidden>
+        <div class="overlay-card">
+          <h2>已暂停</h2>
+          <p id="pause-note" class="overlay-note"></p>
+          <div class="overlay-actions">
+            <button id="pause-resume" class="button-like" type="button">继续</button>
+            <button id="pause-restart" class="ghost" type="button">重来</button>
+            <button id="pause-settings" class="ghost" type="button">设置</button>
+            <button id="pause-home" class="ghost" type="button">返回主菜单</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- —————————————— 结算 —————————————— -->
+    <section id="screen-result" class="screen">
+      <div class="result-inner">
+        <header class="result-head">
+          <div class="result-song">
+            <h2 id="result-name"></h2>
+            <p id="result-meta"></p>
+          </div>
+          <div id="result-rank" class="result-rank">F</div>
+        </header>
+
+        <div class="result-score">
+          <span id="result-score">0000000</span>
+          <span class="result-score-cap">/ 1000000</span>
+        </div>
+        <p id="result-badge" class="result-badge" hidden>新纪录</p>
+
+        <div class="result-grid">
+          <div><span>准确率</span><b id="result-acc">0.00%</b></div>
+          <div><span>最大连击</span><b id="result-combo">0</b></div>
+          <div><span>Perfect</span><b id="result-perfect">0</b></div>
+          <div><span>Good</span><b id="result-good">0</b></div>
+          <div><span>Miss</span><b id="result-miss">0</b></div>
+          <div><span>本机最好</span><b id="result-best">—</b></div>
+        </div>
+
+        <p id="result-sync" class="result-note"></p>
+
+        <div class="result-actions">
+          <button id="result-retry" class="button-like" type="button">再打一次</button>
+          <button id="result-settings" class="ghost" type="button">设置</button>
+          <button id="result-back" class="ghost" type="button">返回主菜单</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- —————————————— 设置 —————————————— -->
+    <section id="screen-settings" class="screen">
+      <div class="settings-inner">
+        <header class="screen-head">
+          <button id="settings-back" class="ghost" type="button">← 返回</button>
+          <h2>设置</h2>
+        </header>
+
+        <section class="setting-block">
+          <h3>判定偏移</h3>
+          <p class="setting-note">音符总是晚到就调正，早到就调负。改完立刻生效，数值会记住。</p>
+          <div class="offset-row">
+            <button id="offset-minus" class="round" type="button" aria-label="减小偏移">–</button>
+            <label class="offset-value">
+              <input id="offset-input" type="number" step="5" min="-500" max="500" inputmode="numeric" />
+              <span>毫秒</span>
+            </label>
+            <button id="offset-plus" class="round" type="button" aria-label="增大偏移">+</button>
+            <button id="offset-reset" class="ghost small" type="button">归零</button>
+          </div>
+        </section>
+
+        <section class="setting-block">
+          <h3>延迟校准（点四下）</h3>
+          <p class="setting-note">
+            跟着「滴」声的节奏点四下，测出你实际按下去比节拍晚多少，直接补进偏移。
+            用耳机或者平时玩的外放都行，但校准完不要换设备。
+          </p>
+          <div class="calib-area">
+            <button id="calib-start" class="button-like" type="button">开始校准</button>
+            <p id="calib-status" class="calib-status">还没有测过。</p>
+            <div id="calib-pulse" class="calib-pulse" hidden></div>
+            <div class="calib-actions">
+              <button id="calib-apply" class="button-like" type="button" hidden>应用这次结果</button>
+              <button id="calib-again" class="ghost" type="button" hidden>重新校准</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="setting-block">
+          <h3>游玩</h3>
+          <label class="switch-row">
+            <input id="demo-mode" type="checkbox" />
+            <span>演示模式：进谱面只按谱面播放，不做判定、不出结算</span>
+          </label>
+        </section>
+
+        <section class="setting-block">
+          <h3>账号与云同步</h3>
+          <p class="setting-note" id="settings-account-note">未登录。</p>
+          <div class="setting-actions">
+            <button id="go-account" class="button-like" type="button">登录 / 注册</button>
+            <button id="settings-clear-records" class="ghost small" type="button">清空本机成绩</button>
+          </div>
+        </section>
+
+        <section class="setting-block">
+          <h3>服务器地址</h3>
+          <p class="setting-note">
+            留空就用当前站点的 <code>/api</code>。打包出来的 App 要手填服务器地址（接口都挂在
+            <code>/api</code> 下，会自动补上），例如 <code>http://192.168.1.15:8090</code> ——
+            手机和电脑填同一台，成绩才会互通。
+          </p>
+          <div class="url-row">
+            <input id="server-url" type="text" spellcheck="false" placeholder="http://192.168.1.15:8090" />
+            <button id="server-url-save" class="button-like" type="button">保存</button>
+          </div>
+          <p id="server-url-status" class="setting-note"></p>
+        </section>
+      </div>
+    </section>
+
+    <!-- —————————————— 账号 —————————————— -->
+    <section id="screen-account" class="screen">
+      <div class="account-inner">
+        <header class="screen-head">
+          <button id="account-back" class="ghost" type="button">← 返回</button>
+          <h2>账号与云同步</h2>
+        </header>
+
+        <div id="account-logged-out">
+          <div class="account-tabs">
+            <button id="tab-login" class="tab active" type="button">登录</button>
+            <button id="tab-register" class="tab" type="button">注册</button>
+          </div>
+          <form id="account-form" class="account-form" autocomplete="on">
+            <label>用户名<input id="account-username" type="text" autocomplete="username" /></label>
+            <label>密码<input id="account-password" type="password" autocomplete="current-password" /></label>
+            <button id="account-submit" class="button-like" type="submit">登录</button>
+          </form>
+          <p id="account-message" class="account-message"></p>
+          <p class="setting-note">服务器：<span id="account-server"></span></p>
+        </div>
+
+        <div id="account-logged-in" hidden>
+          <p class="account-hello">已登录：<b id="account-name"></b></p>
+          <div class="setting-actions">
+            <button id="account-sync" class="button-like" type="button">同步成绩</button>
+            <button id="account-logout" class="ghost" type="button">登出</button>
+          </div>
+          <p id="account-status" class="setting-note"></p>
+        </div>
       </div>
     </section>
 

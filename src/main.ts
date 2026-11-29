@@ -4,11 +4,24 @@ import { isPez, loadPez } from './chart/pez';
 import { parseChart } from './chart/parse';
 import { disposeLineTextures, loadLineTextures, type LineTextures } from './chart/textures';
 import type { Chart } from './chart/types';
+import { CALIBRATION_TAPS, LatencyCalibration } from './game/calibrate';
 import { InputTracker } from './game/input';
 import { GRADE_LABEL, JUDGMENT, type Grade } from './game/judgment';
+import {
+  allRecords,
+  bestRecord,
+  chartIdOf,
+  clearRecords,
+  isBetterRecord,
+  mergeRecords,
+  saveRecord,
+  type ScoreRecord,
+} from './game/records';
 import { PlaySession } from './game/session';
+import { account, ApiError } from './net/api';
 import { ChartRenderer } from './render/renderer';
 import { chartLibrary } from './ui/chartLibrary';
+import { apiBase, defaultServerUrl, saveSettings, settings } from './ui/settings';
 import './style.css';
 
 const $ = <T extends HTMLElement>(id: string): T => {
@@ -33,6 +46,7 @@ const renderer = new ChartRenderer(app);
 // 音频上下文可以在没有用户交互时创建（会处于 suspended 状态），
 // decodeAudioData 在挂起状态下也能正常工作，所以先把谱面解出来。
 const clock = new SongClock(new AudioContext());
+clock.offset = settings.offset;
 
 let chart: Chart | null = null;
 let chartName = '';
@@ -40,9 +54,15 @@ let artUrl: string | null = null;
 /** 当前谱面的判定线贴图，换谱面时要释放掉旧的 */
 let lineTextures: LineTextures | null = null;
 
-/** 观赏模式只按谱面播放，不判定；游玩模式才有判定和计分 */
+/** 游玩模式才有判定和计分；演示模式（设置里的开关）进谱面时不打开它 */
 let playMode = true;
-let screen: 'home' | 'import' | 'tutorial' | 'play' = 'home';
+type Screen = 'home' | 'import' | 'tutorial' | 'play' | 'settings' | 'account' | 'result';
+let screen: Screen = 'home';
+/** 设置/账号是从哪个画面进去的，返回时回到那儿 */
+let settingsReturn: Screen = 'home';
+let accountReturn: Screen = 'settings';
+/** 这一局是否已经出过结算，避免每帧重复触发 */
+let resultShown = false;
 
 const session = new PlaySession();
 
@@ -62,13 +82,10 @@ const DEFAULT_PLAYFIELD_ASPECT = 1.5;
 let playfieldAspect = DEFAULT_PLAYFIELD_ASPECT;
 
 /**
- * 两侧留白窄于这个宽度就塞不下信息面板，只能让它浮在画面上并自动淡出。
+ * 两侧留白窄于这个宽度就塞不下信息面板，只能让它浮在画面上。
  * 参考：1280×720 的窗口按 1.5 比例留白，每侧只有 100px。
  */
 const MIN_BAR_FOR_INFO = 88;
-
-const OFFSET_KEY = 'hyw.offset';
-clock.offset = Number(localStorage.getItem(OFFSET_KEY) ?? 0);
 
 function setStatus(text: string, kind: 'info' | 'error' = 'info'): void {
   const el = $('status');
@@ -77,31 +94,36 @@ function setStatus(text: string, kind: 'info' | 'error' = 'info'): void {
   el.hidden = text === '';
 }
 
-function formatTime(seconds: number): string {
-  const s = Math.max(0, seconds);
-  const m = Math.floor(s / 60);
-  const rest = s - m * 60;
-  return `${m}:${rest.toFixed(2).padStart(5, '0')}`;
-}
-
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 }
 
 // —————————————— 画面切换 ——————————————
 
-function showScreen(next: 'home' | 'import' | 'tutorial' | 'play'): void {
+function showScreen(next: Screen): void {
   screen = next;
   document.body.dataset.screen = next;
   // 离开游玩画面就暂停，免得在菜单上还在响
-  if (next !== 'play' && clock.isPlaying) {
-    clock.pause();
-    $('play').textContent = '播放';
-  }
+  if (next !== 'play' && clock.isPlaying) clock.pause();
   // 菜单上不需要渲染，停掉 ticker 省点 CPU
   if (next === 'play') app.ticker.start();
   else app.ticker.stop();
+  if (next !== 'play') $('pause-overlay').hidden = true;
+  if (next === 'play') syncPauseUi();
+  if (next === 'settings') refreshSettingsUi();
+  if (next === 'account') refreshAccountUi();
   updateHome();
+  updateAccountUi();
+}
+
+function openSettings(from: Screen): void {
+  settingsReturn = from;
+  showScreen('settings');
+}
+
+function openAccount(from: Screen): void {
+  accountReturn = from;
+  showScreen('account');
 }
 
 function updateHome(): void {
@@ -124,22 +146,20 @@ function updateLayout(): void {
 
   const placement = bar >= MIN_BAR_FOR_INFO ? 'bar' : 'overlay';
   if (infoEl.dataset.placement !== placement) infoEl.dataset.placement = placement;
-  // 已经挪到留白里就不用再淡出了
-  if (placement === 'bar' && infoEl.dataset.dim === '1') infoEl.dataset.dim = '0';
 }
 
 function updateChartInfo(): void {
-  const hasChart = chart !== null;
-  $('controls').hidden = !hasChart;
-  $('info').hidden = !hasChart;
-  $('hud').hidden = !hasChart || !playMode;
-  $('mode').textContent = playMode ? '游玩中' : '观赏中';
-  if (!chart) return;
+  if (!chart) {
+    infoEl.hidden = true;
+    return;
+  }
 
   const beats = chart.time.beatsAt(chartSeconds());
   const bpm = chart.time.segments[0]?.bpm ?? 0;
   // 塞进侧边留白时只有 80~140px 宽，长句子会折成一大坨，所以换成逐行短内容
   const compact = infoEl.dataset.placement === 'bar';
+  const best = bestRecord(chartIdOf(chart));
+  const bestLine = best ? `最好 ${best.score} · ${best.rank}` : '还没有成绩';
   $('info').innerHTML = compact
     ? `
     <div class="title">${escapeHtml(chart.meta.name)}</div>
@@ -147,16 +167,32 @@ function updateChartInfo(): void {
     <div class="sub">${escapeHtml(chart.meta.charter)}</div>
     <div class="dim">${escapeHtml(chart.meta.composer)}</div>
     <div class="dim">${chart.totalNotes} 音符 · ${bpm} BPM</div>
+    <div class="dim">${bestLine}</div>
   `
     : `
     <div class="title">${escapeHtml(chart.meta.name)}</div>
     <div class="sub">${escapeHtml(chart.meta.level)} · ${escapeHtml(chart.meta.charter)} · ${escapeHtml(chart.meta.composer)}</div>
     <div class="sub">${chart.lines.length} 条判定线 · ${chart.totalNotes} 音符 · 最大连击 ${chart.maxCombo} · ${bpm} BPM</div>
-    <div class="dim">${escapeHtml(chartName)} · ${beats.toFixed(1)} 拍 · 偏移 ${(clock.offset * 1000).toFixed(0)}ms</div>
+    <div class="dim">${escapeHtml(chartName)} · ${beats.toFixed(1)} 拍 · 偏移 ${(settings.offset * 1000).toFixed(0)}ms · ${bestLine}</div>
   `;
+  // 打歌时把这块收起来（原版界面上没有它），暂停后再显出来
+  infoEl.hidden = clock.isPlaying;
 }
 
 // —————————————— 谱面列表 ——————————————
+
+/**
+ * 谱面库里每行显示「最好成绩」时用它找记录。
+ * 成绩里存的是加载时的文件名（`Algebra.pez`），谱面库里的名字没有扩展名，
+ * 所以两种写法都要认 —— 老记录里存过带扩展名的。
+ */
+function bestForSource(sourceName: string): ScoreRecord | null {
+  return (
+    Object.values(allRecords()).find(
+      (record) => record.source === sourceName || record.source === `${sourceName}.pez`,
+    ) ?? null
+  );
+}
 
 function renderChartList(): void {
   const list = $('chart-list');
@@ -170,10 +206,12 @@ function renderChartList(): void {
   }
 
   for (const entry of chartLibrary) {
+    const record = bestForSource(entry.name);
+    const meta = record ? `最好 ${record.score} · ${record.rank}` : '点击游玩';
     const row = document.createElement('button');
     row.type = 'button';
     row.className = 'chart-row';
-    row.innerHTML = `<span class="name">${escapeHtml(entry.name)}</span><span class="meta">点击游玩</span>`;
+    row.innerHTML = `<span class="name">${escapeHtml(entry.name)}</span><span class="meta">${escapeHtml(meta)}</span>`;
     row.addEventListener('click', () => void openFromLibrary(entry.url, entry.name));
     list.appendChild(row);
   }
@@ -200,6 +238,7 @@ async function openFromLibrary(url: string, name: string): Promise<void> {
 function restartSession(): void {
   session.reset();
   input.reset();
+  resultShown = false;
   renderGameHud(true);
 }
 
@@ -246,13 +285,7 @@ async function loadPezBuffer(buffer: ArrayBuffer, sourceName: string): Promise<v
     document.body.style.backgroundImage = '';
   }
 
-  const duration = clock.duration || parsed.durationSeconds;
-  const seek = $<HTMLInputElement>('seek');
-  seek.max = String(Math.max(0.01, duration));
-  seek.value = '0';
-
   setStatus(audioBytes ? '' : '这个谱面包里没有音频，只能看谱面', audioBytes ? 'info' : 'error');
-  $('play').textContent = '播放';
   updateLayout();
   updateChartInfo();
   renderGameHud(true);
@@ -271,30 +304,60 @@ async function loadPezFile(file: File): Promise<void> {
 
 /** 切到游玩画面并从头开始播放 */
 function startPlaying(): void {
+  playMode = !settings.demoMode;
+  paused = false;
   showScreen('play');
   restartSession();
   clock.seek(0);
+  showTitleCard();
   void clock.resume().then(() => {
     clock.play(0);
-    $('play').textContent = '暂停';
+    syncPauseUi();
   });
 }
 
-// —————————————— HUD ——————————————
+// —————————————— 游玩 HUD ——————————————
 
-const lastHudPaint = { score: -1, combo: -1, counts: '', grade: '', rank: '' };
+const lastHudPaint = { score: -1, combo: -1, counts: '', grade: '', rank: '', acc: '' };
+/** 连击停了一会儿就淡掉（原版也是这样），免得它一直杵在画面中间 */
+let comboChangedAt = 0;
+const COMBO_IDLE_MS = 1800;
+/** 开场曲名显示多久 */
+const TITLE_MS = 2600;
+let titleShownAt = 0;
+
+function showTitleCard(): void {
+  const el = $('play-title');
+  $('play-title-name').textContent = chart?.meta.name ?? '';
+  $('play-title-level').textContent = chart
+    ? `${chart.meta.level} · ${chart.meta.charter}`
+    : '';
+  el.dataset.dim = '0';
+  el.hidden = false;
+  titleShownAt = performance.now();
+}
 
 function renderGameHud(force = false): void {
   const hud = $('hud');
-  if (!chart || !playMode) {
+  const comboEl = $('combo');
+  const judgeEl = $('judge-text');
+  const visible = chart !== null && playMode && screen === 'play' && clock.isPlaying === true;
+  if (!visible) {
     hud.hidden = true;
-    $('combo').hidden = true;
-    $('judge-text').hidden = true;
+    comboEl.hidden = true;
+    judgeEl.hidden = true;
     return;
   }
   hud.hidden = false;
 
   const s = session.stats;
+  const titleEl = $('play-title');
+  if (!titleEl.hidden && performance.now() - titleShownAt > TITLE_MS) {
+    titleEl.dataset.dim = '1';
+    // 淡完再彻底收起来，免得它的透明层还挡着
+    if (performance.now() - titleShownAt > TITLE_MS + 800) titleEl.hidden = true;
+  }
+
   if (force || s.score !== lastHudPaint.score) {
     $('score').textContent = String(s.score).padStart(7, '0');
     lastHudPaint.score = s.score;
@@ -303,22 +366,29 @@ function renderGameHud(force = false): void {
     $('rank').textContent = s.rank;
     lastHudPaint.rank = s.rank;
   }
-
-  const counts = `${(s.accuracy * 100).toFixed(2)}%　P ${s.perfect}　G ${s.good}　M ${s.miss}　共 ${s.total}`;
-  if (force || counts !== lastHudPaint.counts) {
-    $('counts').textContent = counts;
-    lastHudPaint.counts = counts;
+  const acc = `${(s.accuracy * 100).toFixed(2)}%`;
+  if (force || acc !== lastHudPaint.acc) {
+    $('acc').textContent = acc;
+    lastHudPaint.acc = acc;
   }
 
-  const comboEl = $('combo');
   const combo = s.combo >= 2 ? s.combo : 0;
   if (force || combo !== lastHudPaint.combo) {
     comboEl.hidden = combo === 0;
-    if (combo > 0) comboEl.textContent = String(combo);
+    if (combo > 0) {
+      $('combo-num').textContent = String(combo);
+      comboEl.dataset.bump = '1';
+      window.setTimeout(() => {
+        comboEl.dataset.bump = '0';
+      }, 200);
+    }
     lastHudPaint.combo = combo;
+    comboChangedAt = performance.now();
   }
+  const idle = combo === 0 || performance.now() - comboChangedAt > COMBO_IDLE_MS;
+  const idleValue = idle ? '1' : '0';
+  if (comboEl.dataset.idle !== idleValue) comboEl.dataset.idle = idleValue;
 
-  const judgeEl = $('judge-text');
   const age = chartSeconds() - session.lastGradeAt;
   const label =
     session.lastGrade !== null && age >= 0 && age < 0.45 ? GRADE_LABEL[session.lastGrade] : '';
@@ -330,75 +400,420 @@ function renderGameHud(force = false): void {
   }
 }
 
-// —————————————— 交互 ——————————————
+// —————————————— 暂停 ——————————————
 
-async function togglePlay(): Promise<void> {
+function syncPauseUi(): void {
+  const playing = clock.isPlaying;
+  $('pause-btn').hidden = chart === null || screen !== 'play' || !playing;
+  $('watch-badge').hidden = !(chart !== null && screen === 'play' && !playMode);
+  // 暂停浮层就是「继续」的入口，只要停在游玩画面上就该在（结算页除外）
+  $('pause-overlay').hidden = !(chart !== null && screen === 'play' && paused && !resultShown);
+}
+
+/**
+ * 是不是停在游玩画面上（暂停浮层据此显示）。
+ * 不用 clock.isPlaying 反推：刚进谱面时解码音频那一下也「没在放」，
+ * 直接反推会闪一下暂停菜单。
+ */
+let paused = false;
+
+function pauseGame(): void {
+  if (!chart || !clock.isPlaying) return;
+  clock.pause();
+  paused = true;
+  $('pause-note').textContent = `${chart.meta.name} · ${chart.meta.level}`;
+  syncPauseUi();
+  updateChartInfo();
+  renderGameHud(true);
+}
+
+async function resumeGame(): Promise<void> {
   if (!chart) return;
-  if (clock.isPlaying) {
-    clock.pause();
-  } else {
-    await clock.resume();
-    // 播完之后再按播放就从头开始，同时重开一局
-    const end = clock.duration || chart.durationSeconds;
-    if (clock.duration > 0 && clock.seconds >= end - 0.05) {
-      clock.seek(0);
-      restartSession();
-    }
-    clock.play(clock.seconds);
+  paused = false;
+  $('pause-overlay').hidden = true;
+  await clock.resume();
+  const end = clock.duration || chart.durationSeconds;
+  if (clock.seconds >= end - 0.05) {
+    // 打完之后再按继续就从头来
+    clock.seek(0);
+    restartSession();
+    showTitleCard();
   }
-  $('play').textContent = clock.isPlaying ? '暂停' : '播放';
+  clock.play(clock.seconds);
+  syncPauseUi();
+  updateChartInfo();
+  renderGameHud(true);
+}
+
+// —————————————— 结算 ——————————————
+
+function finishSong(): void {
+  if (!chart || resultShown) return;
+  resultShown = true;
+  clock.pause();
+  syncPauseUi();
+
+  const s = session.stats;
+  const record: ScoreRecord = {
+    chartId: chartIdOf(chart),
+    name: chart.meta.name,
+    level: chart.meta.level,
+    charter: chart.meta.charter,
+    score: s.score,
+    accuracy: s.accuracy,
+    rank: s.rank,
+    maxCombo: s.maxCombo,
+    perfect: s.perfect,
+    good: s.good,
+    miss: s.miss,
+    total: s.total,
+    playedAt: Date.now(),
+    // 存不带扩展名的名字，和谱面库列表里的写法一致
+    source: chartName.replace(/\.pez$/i, ''),
+  };
+  const prev = bestRecord(record.chartId);
+  const { best, isBest } = saveRecord(record);
+
+  $('result-name').textContent = record.name;
+  $('result-meta').textContent = `${record.level} · ${record.charter} · ${record.total} 音符`;
+  $('result-rank').textContent = record.rank;
+  $('result-rank').dataset.rank = record.rank;
+  $('result-score').textContent = String(record.score).padStart(7, '0');
+  $('result-acc').textContent = `${(record.accuracy * 100).toFixed(2)}%`;
+  $('result-combo').textContent = String(record.maxCombo);
+  $('result-perfect').textContent = String(record.perfect);
+  $('result-good').textContent = String(record.good);
+  $('result-miss').textContent = String(record.miss);
+  $('result-best').textContent = prev && !isBest ? `${best.score} · ${best.rank}` : isBest ? '这一局' : '—';
+  $('result-badge').hidden = !isBest;
+  $('result-sync').textContent = '';
+
+  renderChartList();
+  showScreen('result');
+  void uploadResult(record);
+}
+
+async function uploadResult(record: ScoreRecord): Promise<void> {
+  const el = $('result-sync');
+  if (!account.loggedIn) {
+    el.textContent = '成绩存在本机。去「设置 → 账号」登录后可以同步到云端，三端互通。';
+    return;
+  }
+  el.textContent = '正在同步到云端…';
+  try {
+    const res = await account.uploadScore(record.chartId, record);
+    el.textContent = res.isBest ? '已同步到云端，云端纪录刷新了。' : '已同步；云端纪录比这次更好，保持不变。';
+  } catch (err) {
+    el.textContent = `同步失败：${err instanceof Error ? err.message : String(err)}（成绩已存在本机）`;
+  }
+}
+
+/** 双向同步：先把云端比本机好的拉下来，再把本机比云端好的推上去 */
+async function syncScores(): Promise<string> {
+  const remote = await account.scores();
+  const merged = mergeRecords(remote);
+  let uploaded = 0;
+  for (const record of Object.values(allRecords())) {
+    const remoteRecord = remote[record.chartId];
+    if (remoteRecord && !isBetterRecord(record, remoteRecord)) continue;
+    try {
+      await account.uploadScore(record.chartId, record);
+      uploaded++;
+    } catch {
+      // 单条失败不影响其它，最后汇总也没必要报得那么细
+    }
+  }
+  renderChartList();
+  updateChartInfo();
+  return `云端合入 ${merged} 条，本机上传 ${uploaded} 条。`;
+}
+
+// —————————————— 设置 ——————————————
+
+const calibration = new LatencyCalibration(clock.context);
+let lastCalibrationMs: number | null = null;
+
+/** 校准时的节拍指示 */
+function pulseCalibration(): void {
+  const el = $('calib-pulse');
+  el.hidden = false;
+  el.dataset.hit = '1';
+  window.setTimeout(() => {
+    if (el.dataset.hit === '1') el.dataset.hit = '0';
+  }, 300);
+}
+
+calibration.onChange = () => {
+  const status = $('calib-status');
+  if (calibration.phase === 'running') {
+    const taps = calibration.deltas.length;
+    status.textContent =
+      taps === 0
+        ? `准备…听到「滴」就点屏幕，一共 ${CALIBRATION_TAPS} 下`
+        : `已点 ${taps} / ${CALIBRATION_TAPS} 下` +
+          (taps > 0 ? `（最近这次 ${(calibration.deltas[taps - 1] * 1000).toFixed(0)} ms）` : '');
+    pulseCalibration();
+    $('calib-start').hidden = true;
+    $('calib-apply').hidden = true;
+    $('calib-again').hidden = true;
+    return;
+  }
+
+  $('calib-pulse').hidden = true;
+  $('calib-start').hidden = false;
+  if (calibration.phase === 'done' && calibration.mean !== null) {
+    const ms = calibration.mean * 1000;
+    status.textContent =
+      `你这 ${calibration.deltas.length} 下平均晚 ${ms.toFixed(0)} ms` +
+      `（每下：${calibration.deltas.map((d) => (d * 1000).toFixed(0)).join(' / ')} ms）。` +
+      '应用后判定会把这段延迟补掉。';
+    lastCalibrationMs = ms;
+    $('calib-apply').hidden = false;
+    $('calib-again').hidden = false;
+  } else if (calibration.phase === 'failed') {
+    status.textContent = `只认到 ${calibration.deltas.length} 下有效点击，太少了，再来一次吧。`;
+    lastCalibrationMs = null;
+    $('calib-apply').hidden = true;
+    $('calib-again').hidden = true;
+  }
+};
+
+function applyOffset(seconds: number): void {
+  settings.offset = Math.round(seconds * 1000) / 1000;
+  clock.offset = settings.offset;
+  saveSettings();
+  $<HTMLInputElement>('offset-input').value = String(Math.round(settings.offset * 1000));
   updateChartInfo();
 }
 
-function seekTo(seconds: number): void {
-  clock.seek(seconds);
-  // 时间轴往回跳会让判定状态失效，直接重开一局
-  restartSession();
-  updateChartInfo();
+function refreshSettingsUi(): void {
+  $<HTMLInputElement>('offset-input').value = String(Math.round(settings.offset * 1000));
+  $<HTMLInputElement>('demo-mode').checked = settings.demoMode;
+  $<HTMLInputElement>('server-url').value = settings.serverUrl;
+  $('account-server').textContent = apiBase();
+  $('settings-account-note').textContent = account.loggedIn
+    ? `已登录：${account.user?.username}。成绩会同步到 ${apiBase()}，三端（电脑 / 手机 / 网页）互通。`
+    : `未登录。登录后成绩存在服务器上，三端互通；不登录也能玩，成绩只存本机。服务器：${apiBase()}`;
 }
+
+$('offset-minus').addEventListener('click', () => applyOffset(settings.offset - 0.005));
+$('offset-plus').addEventListener('click', () => applyOffset(settings.offset + 0.005));
+$('offset-reset').addEventListener('click', () => applyOffset(0));
+$<HTMLInputElement>('offset-input').addEventListener('change', (event) => {
+  const ms = Number((event.target as HTMLInputElement).value);
+  if (Number.isFinite(ms)) applyOffset(Math.min(500, Math.max(-500, ms)) / 1000);
+  else $<HTMLInputElement>('offset-input').value = String(Math.round(settings.offset * 1000));
+});
+
+$<HTMLInputElement>('demo-mode').addEventListener('change', (event) => {
+  settings.demoMode = (event.target as HTMLInputElement).checked;
+  saveSettings();
+  setStatus(settings.demoMode ? '演示模式：进谱面只播放，不判定、不结算' : '游玩模式：有判定和结算');
+  window.setTimeout(() => setStatus(''), 2600);
+});
+
+$('calib-start').addEventListener('click', () => {
+  void clock.resume();
+  calibration.start();
+});
+$('calib-again').addEventListener('click', () => calibration.start());
+$('calib-apply').addEventListener('click', () => {
+  if (lastCalibrationMs === null) return;
+  const before = settings.offset * 1000;
+  applyOffset(settings.offset + lastCalibrationMs / 1000);
+  $('calib-status').textContent =
+    `已把偏移从 ${before.toFixed(0)} ms 调到 ${(settings.offset * 1000).toFixed(0)} ms。`;
+  $('calib-apply').hidden = true;
+});
+// 校准过程中点画面任意位置都算一下（别点到按钮上，那些是控件）
+$('screen-settings').addEventListener('pointerdown', (event) => {
+  if (calibration.phase !== 'running') return;
+  if ((event.target as HTMLElement).closest('button, input, a')) return;
+  calibration.tap();
+});
+// 校准中按空格也算一下，桌面上不用老挪鼠标
+window.addEventListener('keydown', (event) => {
+  if (screen === 'settings' && event.code === 'Space' && calibration.phase === 'running') {
+    event.preventDefault();
+    calibration.tap();
+  }
+});
+
+$('server-url-save').addEventListener('click', () => {
+  saveSettings({ serverUrl: $<HTMLInputElement>('server-url').value.trim() });
+  refreshSettingsUi();
+  void testServer();
+});
+
+async function testServer(): Promise<void> {
+  const el = $('server-url-status');
+  el.textContent = `正在测试 ${apiBase()} …`;
+  try {
+    const res = await fetch(`${apiBase()}/health`, { signal: AbortSignal.timeout(6000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = (await res.json()) as { version?: string; users?: number };
+    el.textContent = `连上了：服务版本 ${data.version ?? '?'}，服务器上有 ${data.users ?? 0} 个账号。`;
+  } catch (err) {
+    el.textContent = `连不上：${err instanceof Error ? err.message : String(err)}`;
+  }
+}
+
+$('settings-clear-records').addEventListener('click', () => {
+  if (!window.confirm('清空本机成绩？云端的成绩不会被删。')) return;
+  clearRecords();
+  renderChartList();
+  updateChartInfo();
+  $('server-url-status').textContent = '本机成绩已清空。';
+});
+
+// —————————————— 账号 ——————————————
+
+let accountMode: 'login' | 'register' = 'login';
+
+function setAccountMode(mode: 'login' | 'register'): void {
+  accountMode = mode;
+  $('tab-login').classList.toggle('active', mode === 'login');
+  $('tab-register').classList.toggle('active', mode === 'register');
+  $('account-submit').textContent = mode === 'login' ? '登录' : '注册';
+  $<HTMLInputElement>('account-password').autocomplete =
+    mode === 'login' ? 'current-password' : 'new-password';
+  setAccountMessage('');
+}
+
+function setAccountMessage(text: string, kind: 'error' | 'ok' = 'error'): void {
+  const el = $('account-message');
+  el.textContent = text;
+  el.dataset.kind = kind;
+}
+
+function refreshAccountUi(): void {
+  $('account-logged-out').hidden = account.loggedIn;
+  $('account-logged-in').hidden = !account.loggedIn;
+  $('account-server').textContent = apiBase();
+  if (account.loggedIn) $('account-name').textContent = account.user?.username ?? '';
+  refreshSettingsUi();
+}
+
+/** 首页那个「账号」入口和设置里的提示跟着登录状态走 */
+function updateAccountUi(): void {
+  $('go-account-quick').textContent = account.loggedIn ? `账号：${account.user?.username}` : '账号';
+}
+
+$('tab-login').addEventListener('click', () => setAccountMode('login'));
+$('tab-register').addEventListener('click', () => setAccountMode('register'));
+
+$('account-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  void submitAccount();
+});
+
+async function submitAccount(): Promise<void> {
+  const username = $<HTMLInputElement>('account-username').value.trim();
+  const password = $<HTMLInputElement>('account-password').value;
+  const action = accountMode === 'login' ? '登录' : '注册';
+  if (username === '' || password === '') {
+    setAccountMessage('用户名和密码都要填。');
+    return;
+  }
+  setAccountMessage(`正在${action}…`, 'ok');
+  try {
+    if (accountMode === 'login') await account.login(username, password);
+    else await account.register(username, password);
+    setAccountMessage(`${action}成功，正在同步成绩…`, 'ok');
+    const summary = await syncScores();
+    setAccountMessage(`${action}成功，${summary}`, 'ok');
+    refreshAccountUi();
+    updateAccountUi();
+  } catch (err) {
+    const message = err instanceof ApiError ? err.message : err instanceof Error ? err.message : String(err);
+    setAccountMessage(`${action}失败：${message}`);
+  }
+}
+
+$('account-sync').addEventListener('click', () => {
+  void (async () => {
+    const el = $('account-status');
+    el.textContent = '正在同步…';
+    try {
+      el.textContent = await syncScores();
+    } catch (err) {
+      el.textContent = `同步失败：${err instanceof Error ? err.message : String(err)}`;
+    }
+  })();
+});
+
+$('account-logout').addEventListener('click', () => {
+  void (async () => {
+    await account.logout();
+    setAccountMessage('已登出。本机成绩还在，重新登录后可以再同步。', 'ok');
+    refreshAccountUi();
+    updateAccountUi();
+  })();
+});
+
+account.onChange = () => {
+  refreshAccountUi();
+  updateAccountUi();
+};
+
+/** 启动时如果本机存着 token，悄悄换回用户信息并把云端成绩合进来 */
+async function restoreAccount(): Promise<void> {
+  if (!account.token) return;
+  try {
+    const { scores } = await account.me();
+    mergeRecords(scores);
+    renderChartList();
+    updateAccountUi();
+  } catch {
+    // 服务器没开、token 过期都无所谓，本地照常用
+  }
+}
+
+// —————————————— 交互 ——————————————
 
 $('go-import').addEventListener('click', () => showScreen('import'));
 $('go-tutorial').addEventListener('click', () => showScreen('tutorial'));
+$('go-settings').addEventListener('click', () => openSettings('home'));
+$('go-account-quick').addEventListener('click', () => openAccount('home'));
+$('go-account').addEventListener('click', () => openAccount('settings'));
 $('import-back').addEventListener('click', () => showScreen('home'));
 $('tutorial-back').addEventListener('click', () => showScreen('home'));
 $('tutorial-play').addEventListener('click', () => showScreen('import'));
-$('play-back').addEventListener('click', () => showScreen('home'));
+$('settings-back').addEventListener('click', () => showScreen(settingsReturn));
+$('account-back').addEventListener('click', () => showScreen(accountReturn));
 $('go-resume').addEventListener('click', () => {
   if (!chart) return;
+  paused = true;
   showScreen('play');
+  $('pause-note').textContent = `${chart.meta.name} · ${chart.meta.level}`;
   updateChartInfo();
   renderGameHud(true);
 });
 
-$('play').addEventListener('click', () => void togglePlay());
-$('restart').addEventListener('click', () => seekTo(0));
+$('pause-btn').addEventListener('click', pauseGame);
+$('pause-resume').addEventListener('click', () => void resumeGame());
+$('pause-restart').addEventListener('click', () => {
+  restartSession();
+  clock.seek(0);
+  showTitleCard();
+  void resumeGame();
+});
+$('pause-settings').addEventListener('click', () => openSettings('play'));
+$('pause-home').addEventListener('click', () => {
+  paused = false;
+  $('pause-overlay').hidden = true;
+  showScreen('home');
+});
+
+$('result-retry').addEventListener('click', () => startPlaying());
+$('result-settings').addEventListener('click', () => openSettings('result'));
+$('result-back').addEventListener('click', () => showScreen('home'));
+
 $('file').addEventListener('change', (event) => {
   const target = event.target as HTMLInputElement;
   const file = target.files?.[0];
   if (file) void loadPezFile(file);
 });
-$<HTMLInputElement>('seek').addEventListener('input', (event) => {
-  seekTo(Number((event.target as HTMLInputElement).value));
-});
-
-$('mode').addEventListener('click', () => {
-  playMode = !playMode;
-  clock.pause();
-  $('play').textContent = '播放';
-  restartSession();
-  updateChartInfo();
-  renderGameHud(true);
-  setStatus(playMode ? '游玩模式：按住画面任意位置判定，D/F/J/K 也可以' : '观赏模式：只播放，不判定');
-  setTimeout(() => setStatus(''), 2600);
-});
-
-function nudgeOffset(deltaMs: number): void {
-  clock.offset = Math.round((clock.offset + deltaMs / 1000) * 1000) / 1000;
-  localStorage.setItem(OFFSET_KEY, String(clock.offset));
-  updateChartInfo();
-}
-$('offset-earlier').addEventListener('click', () => nudgeOffset(-10));
-$('offset-later').addEventListener('click', () => nudgeOffset(10));
 
 /** 把判定窗口、分数公式这些数字填进教程，数值直接来自判定层，改参数不会和教程脱节 */
 function fillTutorial(): void {
@@ -409,39 +824,6 @@ function fillTutorial(): void {
     '得分 = 90 万 × 准确率 + 10 万 × 最大连击占比，满分 1000000（评级 Phi）。' +
     '准确率只按 Perfect / Good 算（Good 折算 65%），Miss 会拉低准确率也断连击。';
 }
-
-// 游玩时一段时间没操作就把信息面板淡掉（它压在音符上）。鼠标一动就恢复。
-let lastActivityAt = performance.now();
-const markActivity = (): void => {
-  lastActivityAt = performance.now();
-};
-window.addEventListener('pointermove', markActivity, { passive: true });
-window.addEventListener('pointerdown', markActivity, { passive: true });
-window.addEventListener('wheel', markActivity, { passive: true });
-window.addEventListener('keydown', markActivity);
-
-window.addEventListener('keydown', (event) => {
-  if (event.code === 'Space') {
-    event.preventDefault();
-    if (screen === 'play') void togglePlay();
-    else if (screen === 'import' || screen === 'tutorial') showScreen('home');
-    return;
-  }
-  if (screen !== 'play') return;
-  if (event.key === 'r') {
-    seekTo(0);
-  } else if (event.key === 'Escape') {
-    showScreen('home');
-  } else if (event.key === 'ArrowLeft') {
-    seekTo(clock.seconds - 5);
-  } else if (event.key === 'ArrowRight') {
-    seekTo(clock.seconds + 5);
-  } else if (event.key === '[') {
-    nudgeOffset(-10);
-  } else if (event.key === ']') {
-    nudgeOffset(10);
-  }
-});
 
 // 拖放：在任何画面都能用，松手就直接开始
 document.body.addEventListener('dragover', (event) => {
@@ -463,13 +845,42 @@ document.body.addEventListener('drop', (event) => {
   if (file) void loadPezFile(file);
 });
 
+window.addEventListener('keydown', (event) => {
+  if (event.code === 'Space' && screen !== 'settings') {
+    event.preventDefault();
+    if (screen === 'play') {
+      if (clock.isPlaying) pauseGame();
+      else void resumeGame();
+    } else if (screen === 'import' || screen === 'tutorial') {
+      showScreen('home');
+    }
+    return;
+  }
+  if (screen !== 'play') return;
+  if (event.key === 'r') {
+    restartSession();
+    clock.seek(0);
+    showTitleCard();
+    void resumeGame();
+  } else if (event.key === 'Escape') {
+    if (clock.isPlaying) pauseGame();
+    else {
+      paused = false;
+      showScreen('home');
+    }
+  } else if (event.key === 'ArrowLeft' && !clock.isPlaying) {
+    // 检查谱面用：界面上没有进度条了，键盘还留着跳时间的口子
+    clock.seek(clock.seconds - 5);
+    restartSession();
+    updateChartInfo();
+  } else if (event.key === 'ArrowRight' && !clock.isPlaying) {
+    clock.seek(clock.seconds + 5);
+    restartSession();
+    updateChartInfo();
+  }
+});
+
 // —————————————— 渲染循环 ——————————————
-
-const seekEl = $<HTMLInputElement>('seek');
-const timeEl = $('time');
-
-/** 播放中且 2.5 秒没操作时，浮在画面上的信息面板淡到几乎看不见 */
-const IDLE_DIM_AFTER_MS = 2500;
 
 let lastHudAt = 0;
 app.ticker.add(() => {
@@ -486,23 +897,17 @@ app.ticker.add(() => {
 
   renderer.render(chart, seconds, playMode ? session : undefined);
 
+  // 一首歌放完了就出结算（观赏模式不出）
+  if (playMode && clock.isPlaying && !resultShown) {
+    const duration = clock.duration || chart.durationSeconds;
+    if (duration > 0 && clock.seconds >= duration - 0.05) finishSong();
+  }
+
   const now = performance.now();
   if (now - lastHudAt < 50) return;
   lastHudAt = now;
 
-  // 只有浮在画面上的时候才需要淡出；已经挪进留白里就保持常显
-  const dim =
-    infoEl.dataset.placement === 'overlay' &&
-    clock.isPlaying &&
-    now - lastActivityAt > IDLE_DIM_AFTER_MS
-      ? '1'
-      : '0';
-  if (infoEl.dataset.dim !== dim) infoEl.dataset.dim = dim;
-
   renderGameHud();
-  const duration = clock.duration || chart.durationSeconds;
-  if (!seekEl.matches(':active')) seekEl.value = String(Math.min(clock.seconds, duration));
-  timeEl.textContent = `${formatTime(clock.seconds)} / ${formatTime(duration)}`;
 });
 
 declare global {
@@ -519,7 +924,18 @@ declare global {
       game(): Record<string, unknown> | null;
       setMode(mode: 'play' | 'watch'): void;
       screen(): string;
+      go(next: string): void;
       open(url: string, name?: string): Promise<void>;
+      /** 跳时间：界面上没有进度条了，检查谱面时用这个 */
+      seek(seconds: number): void;
+      /** 直接跳到曲子末尾出结算，用来验证结算页 */
+      finish(): void;
+      /** 某个版本（默认本机）的成绩记录 */
+      records(): Record<string, unknown>;
+      /** 账号状态与同步，自动化测试用 */
+      account(): Record<string, unknown>;
+      sync(): Promise<string>;
+      signOut(): Promise<void>;
       /** 某条判定线当前的渲染参数，排查贴图尺寸/位置用 */
       lineInfo(index: number): Record<string, unknown> | null;
       /**
@@ -533,10 +949,12 @@ declare global {
        * 标签页不可见时截图会失败，但这个方法照样能拿到画面。
        */
       snapshot(): Promise<string>;
+      readonly settings: typeof settings;
       readonly library: readonly { name: string; url: string }[];
       readonly clock: SongClock;
       readonly session: PlaySession;
       readonly input: InputTracker;
+      readonly calibration: LatencyCalibration;
     };
   }
 }
@@ -562,9 +980,12 @@ window.hyw = {
       mode: playMode ? 'play' : 'watch',
       screen,
       seconds: Number(chartSeconds().toFixed(3)),
+      offsetMs: Math.round(settings.offset * 1000),
+      demoMode: settings.demoMode,
       lineTextures: lineTextures ? lineTextures.map.size : 0,
       missingTextures: lineTextures ? lineTextures.missing : [],
       texturedLines: renderer.lastFrame.texturedLines,
+      best: chart ? bestRecord(chartIdOf(chart)) : null,
     };
   },
   game(): Record<string, unknown> | null {
@@ -583,6 +1004,7 @@ window.hyw = {
       pointers: input.pointersDown,
       stats: session.stats,
       lastGrade: session.lastGrade,
+      resultShown,
       upcoming,
     };
   },
@@ -591,9 +1013,35 @@ window.hyw = {
     restartSession();
     updateChartInfo();
     renderGameHud(true);
+    syncPauseUi();
   },
   screen: () => screen,
+  go(next: string): void {
+    showScreen(next as Screen);
+  },
   open: (url: string, name = 'chart') => openFromLibrary(url, name),
+  seek(seconds: number): void {
+    clock.seek(seconds);
+    restartSession();
+    updateChartInfo();
+  },
+  finish(): void {
+    if (!chart) return;
+    resultShown = false;
+    clock.seek(clock.duration || chart.durationSeconds);
+    renderGameHud(true);
+    finishSong();
+  },
+  records: () => allRecords(),
+  account: () => ({
+    loggedIn: account.loggedIn,
+    user: account.user,
+    baseUrl: apiBase(),
+    serverUrlSetting: settings.serverUrl,
+    defaultServerUrl: defaultServerUrl(),
+  }),
+  sync: () => syncScores(),
+  signOut: () => account.logout(),
   lineInfo: (index: number) => renderer.describeLine(index),
   showAllNotes(on = true): boolean {
     renderer.showAllNotes = on;
@@ -618,10 +1066,12 @@ window.hyw = {
       // 直接拿带前缀的串去 base64 解码会字节错位，解出来不是 PNG
       .then((url) => url.slice(url.indexOf(',') + 1));
   },
+  settings,
   library: chartLibrary,
   clock,
   session,
   input,
+  calibration,
 };
 
 window.addEventListener('resize', () => {
@@ -635,6 +1085,8 @@ window.addEventListener('resize', () => {
 renderChartList();
 updateLayout();
 fillTutorial();
+setAccountMode('login');
 showScreen('home');
 // ticker 在菜单画面不需要跑，进游玩画面时再启
 app.ticker.stop();
+void restoreAccount();

@@ -11,5 +11,9 @@ charts/Algebra.pez
 android/
 ios/
 
+# 成绩服务的数据库（运行时数据，里面是账号和成绩）
+server/data.json
+server/data.json.tmp
+
 # Electron 打包产物（108MB 的 exe，走 Release 分发，不进仓库）
 dist-exe/

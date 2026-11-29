@@ -1,0 +1,160 @@
+/**
+ * 账号与云成绩的接口客户端。
+ *
+ * 三条铁律：
+ * 1. 服务器可能是自己搭的、可能根本没开 —— 所有方法都要能体面地失败，
+ *    失败只影响「同步」，绝不影响本地成绩（本地那份永远是权威的落脚点）。
+ * 2. 请求都带超时，不然手机在信号差的地方点一下同步会一直转圈。
+ * 3. 只有 token 进 localStorage，密码只在注册/登录那一次请求里出现。
+ */
+
+import type { ScoreRecord } from '../game/records';
+import { apiBase } from '../ui/settings';
+
+const TOKEN_KEY = 'hyw.token';
+
+export interface AccountUser {
+  id: string;
+  username: string;
+  createdAt: number;
+}
+
+export interface ScoreUploadResult {
+  score: ScoreRecord;
+  /** 这次是否刷新了云端纪录 */
+  isBest: boolean;
+}
+
+/** 接口报错。`status` 是 HTTP 状态码，网络层失败时是 0。 */
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+export class AccountSession {
+  token: string | null = localStorage.getItem(TOKEN_KEY);
+  user: AccountUser | null = null;
+
+  /** 登录状态变化时通知界面 */
+  onChange: (() => void) | null = null;
+
+  get loggedIn(): boolean {
+    return this.token !== null && this.user !== null;
+  }
+
+  get baseUrl(): string {
+    return apiBase();
+  }
+
+  private store(token: string | null): void {
+    this.token = token;
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
+    if (!token) this.user = null;
+    this.onChange?.();
+  }
+
+  private async request<T>(path: string, init: RequestInit = {}, auth = false): Promise<T> {
+    const headers = new Headers(init.headers);
+    if (init.body !== undefined) headers.set('content-type', 'application/json');
+    if (auth) {
+      if (!this.token) throw new ApiError('还没有登录', 401);
+      headers.set('authorization', `Bearer ${this.token}`);
+    }
+
+    let res: Response;
+    try {
+      res = await fetch(`${this.baseUrl}${path}`, {
+        ...init,
+        headers,
+        signal: AbortSignal.timeout(8000),
+      });
+    } catch (err) {
+      const reason = err instanceof Error && err.name === 'TimeoutError' ? '连接超时' : '连不上服务器';
+      throw new ApiError(`${reason}（${this.baseUrl}）`, 0);
+    }
+
+    if (res.status === 204) return undefined as T;
+
+    let payload: unknown = null;
+    try {
+      payload = await res.json();
+    } catch {
+      payload = null;
+    }
+
+    if (!res.ok) {
+      const message =
+        payload && typeof payload === 'object' && typeof (payload as { error?: unknown }).error === 'string'
+          ? (payload as { error: string }).error
+          : `服务器返回 ${res.status}`;
+      // token 过期就当掉线处理，省得每个操作都再失败一次
+      if (res.status === 401 && auth) this.store(null);
+      throw new ApiError(message, res.status);
+    }
+
+    return payload as T;
+  }
+
+  async register(username: string, password: string): Promise<AccountUser> {
+    const res = await this.request<{ token: string; user: AccountUser }>('/register', {
+      method: 'POST',
+      body: JSON.stringify({ username, password }),
+    });
+    this.user = res.user;
+    this.store(res.token);
+    return res.user;
+  }
+
+  async login(username: string, password: string): Promise<AccountUser> {
+    const res = await this.request<{ token: string; user: AccountUser }>('/login', {
+      method: 'POST',
+      body: JSON.stringify({ username, password }),
+    });
+    this.user = res.user;
+    this.store(res.token);
+    return res.user;
+  }
+
+  async logout(): Promise<void> {
+    if (this.token) {
+      try {
+        await this.request<void>('/logout', { method: 'POST' }, true);
+      } catch {
+        // 服务器没开也无所谓，本地登出就是了
+      }
+    }
+    this.store(null);
+  }
+
+  /** 用本机存的 token 换回用户信息和云端成绩 */
+  async me(): Promise<{ user: AccountUser; scores: Record<string, ScoreRecord> }> {
+    const res = await this.request<{ user: AccountUser; scores: Record<string, ScoreRecord> }>(
+      '/me',
+      {},
+      true,
+    );
+    this.user = res.user;
+    this.onChange?.();
+    return res;
+  }
+
+  async uploadScore(chartId: string, record: ScoreRecord): Promise<ScoreUploadResult> {
+    return this.request<ScoreUploadResult>(`/scores/${encodeURIComponent(chartId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(record),
+    }, true);
+  }
+
+  async scores(): Promise<Record<string, ScoreRecord>> {
+    const res = await this.request<{ scores: Record<string, ScoreRecord> }>('/scores', {}, true);
+    return res.scores;
+  }
+}
+
+export const account = new AccountSession();

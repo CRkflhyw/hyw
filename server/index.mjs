@@ -1,0 +1,434 @@
+#!/usr/bin/env node
+/**
+ * hyw 的账号 / 云成绩服务。
+ *
+ * 为什么自己带一个服务、而不是接第三方云：这个项目本来就是「自己搭服务器玩」的形态
+ * （网页版跑在自己机器上，手机通过 VPN / 域名连进来），成绩也只是分数，
+ * 一个零依赖的服务最省事 —— 不用注册云厂商、不用配密钥、数据在谁手里一目了然。
+ *
+ * 存储用一个 JSON 文件：改动都在内存里做，落盘时先写临时文件再 rename，
+ * 中途断电最多丢掉最后一次写入，不会写坏文件。数据量是「几个人 × 几百张谱」级别，
+ * 整份读写的开销可以忽略。
+ *
+ * 用法：node server/index.mjs [--port 8090] [--host 0.0.0.0] [--db server/data.json]
+ * 也可以用环境变量 HYW_PORT / HYW_HOST / HYW_DB。
+ */
+import { createServer } from 'node:http';
+import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+
+/** 客户端版本，/api/health 报出去，方便手机端确认连的是不是同一台服务器 */
+const VERSION = '3.0.0';
+/** 登录有效期 */
+const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
+/** 请求体上限：成绩对象只有几百字节，64KB 已经很宽松 */
+const MAX_BODY = 64 * 1024;
+/** 注册 / 登录的限速：同一个 IP 十分钟内最多试这么多次 */
+const RATE_MAX = 30;
+const RATE_WINDOW_MS = 10 * 60 * 1000;
+
+const USERNAME_RE = /^[\u4e00-\u9fa5A-Za-z0-9_-]{2,20}$/u;
+const MIN_PASSWORD = 6;
+
+// —————————————— 参数 ——————————————
+
+function argValue(name) {
+  const index = process.argv.indexOf(`--${name}`);
+  if (index === -1) return null;
+  const value = process.argv[index + 1];
+  return value && !value.startsWith('--') ? value : null;
+}
+
+const port = Number(argValue('port') ?? process.env.HYW_PORT ?? 8090);
+const host = argValue('host') ?? process.env.HYW_HOST ?? '0.0.0.0';
+const dbPath = resolve(argValue('db') ?? process.env.HYW_DB ?? join(HERE, 'data.json'));
+
+// —————————————— 存储 ——————————————
+
+const emptyData = () => ({ version: 1, users: [], sessions: [], scores: {} });
+
+function loadData() {
+  if (!existsSync(dbPath)) return emptyData();
+  try {
+    const parsed = JSON.parse(readFileSync(dbPath, 'utf8'));
+    return {
+      version: parsed.version ?? 1,
+      users: Array.isArray(parsed.users) ? parsed.users : [],
+      sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
+      scores: parsed.scores && typeof parsed.scores === 'object' ? parsed.scores : {},
+    };
+  } catch (err) {
+    // 文件坏了不能装作没事：手工改坏的 JSON 很常见，备份一份再重来
+    const backup = `${dbPath}.broken-${Date.now()}`;
+    renameSync(dbPath, backup);
+    console.error(`数据文件解析失败（${err.message}），已备份到 ${backup}，这次从空数据开始`);
+    return emptyData();
+  }
+}
+
+let data = loadData();
+
+function saveData() {
+  const tmp = `${dbPath}.tmp`;
+  writeFileSync(tmp, JSON.stringify(data, null, 2));
+  renameSync(tmp, dbPath);
+}
+
+/** 密码散列：scrypt + 每条自己的盐 */
+function hashPassword(password, salt) {
+  return scryptSync(password, salt, 64).toString('hex');
+}
+
+function verifyPassword(password, user) {
+  const hash = Buffer.from(hashPassword(password, user.salt), 'hex');
+  const stored = Buffer.from(user.hash, 'hex');
+  return hash.length === stored.length && timingSafeEqual(hash, stored);
+}
+
+function createSession(userId) {
+  const token = randomBytes(32).toString('hex');
+  const now = Date.now();
+  // 顺手清掉过期的，省得 sessions 无限长
+  data.sessions = data.sessions.filter((s) => s.expiresAt > now);
+  data.sessions.push({ token, userId, createdAt: now, expiresAt: now + SESSION_MS });
+  return token;
+}
+
+function userByToken(token) {
+  const session = data.sessions.find((s) => s.token === token && s.expiresAt > Date.now());
+  if (!session) return null;
+  return data.users.find((u) => u.id === session.userId) ?? null;
+}
+
+function publicUser(user) {
+  return { id: user.id, username: user.username, createdAt: user.createdAt };
+}
+
+// —————————————— HTTP 工具 ——————————————
+
+function send(res, status, payload) {
+  const body = payload === undefined ? '' : JSON.stringify(payload);
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'content-length': Buffer.byteLength(body),
+    'access-control-allow-origin': '*',
+    'access-control-allow-headers': 'content-type,authorization',
+    'access-control-allow-methods': 'GET,POST,PUT,DELETE,OPTIONS',
+  });
+  res.end(body);
+}
+
+function sendError(res, status, message) {
+  send(res, status, { error: message });
+}
+
+function readBody(req) {
+  return new Promise((resolvePromise, rejectPromise) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > MAX_BODY) {
+        rejectPromise(Object.assign(new Error('请求体太大'), { status: 413 }));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolvePromise(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', rejectPromise);
+  });
+}
+
+async function readJson(req) {
+  const raw = await readBody(req);
+  if (raw.trim() === '') return {};
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('不是对象');
+    }
+    return parsed;
+  } catch {
+    throw Object.assign(new Error('请求体不是合法 JSON'), { status: 400 });
+  }
+}
+
+function clientIp(req) {
+  const forwarded = req.headers['x-forwarded-for'];
+  if (typeof forwarded === 'string' && forwarded.length > 0) {
+    return forwarded.split(',')[0].trim();
+  }
+  return req.socket.remoteAddress ?? 'unknown';
+}
+
+// 登录 / 注册的限速：内存里记每个 IP 的尝试时刻。重启就清零，够用了。
+const attempts = new Map();
+
+function rateLimited(ip) {
+  const now = Date.now();
+  const recent = (attempts.get(ip) ?? []).filter((at) => now - at < RATE_WINDOW_MS);
+  recent.push(now);
+  attempts.set(ip, recent);
+  return recent.length > RATE_MAX;
+}
+
+function bearer(req) {
+  const header = req.headers.authorization ?? '';
+  const match = /^Bearer\s+([0-9a-f]{64})$/i.exec(header.trim());
+  return match ? match[1] : null;
+}
+
+// —————————————— 成绩 ——————————————
+
+/** 只收认识的字段，数字都过一遍边界检查 —— 客户端传什么都不该把数据弄脏 */
+function sanitizeScore(input) {
+  const num = (value, { min = 0, max = Number.MAX_SAFE_INTEGER, integer = false } = {}) => {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return min;
+    const clamped = Math.min(max, Math.max(min, n));
+    return integer ? Math.round(clamped) : clamped;
+  };
+  return {
+    score: num(input.score, { max: 10_000_000, integer: true }),
+    accuracy: num(input.accuracy, { max: 1 }),
+    rank: typeof input.rank === 'string' ? input.rank.slice(0, 8) : '',
+    maxCombo: num(input.maxCombo, { integer: true }),
+    perfect: num(input.perfect, { integer: true }),
+    good: num(input.good, { integer: true }),
+    miss: num(input.miss, { integer: true }),
+    total: num(input.total, { integer: true }),
+    // 谱面来源名只是展示用的标签（谱面库里认「最好成绩」用），不参与比较
+    source: typeof input.source === 'string' ? input.source.slice(0, 80) : '',
+    // playedAt 由服务端盖章：客户端设备的时间不一定准，云端纪录要能互相比较
+    playedAt: Date.now(),
+  };
+}
+
+/** 谁更好：分数 → 准确率 → 最大连击，和客户端本地纪录用同一套顺序 */
+function isBetter(candidate, current) {
+  if (!current) return true;
+  if (candidate.score !== current.score) return candidate.score > current.score;
+  if (candidate.accuracy !== current.accuracy) return candidate.accuracy > current.accuracy;
+  return candidate.maxCombo > current.maxCombo;
+}
+
+// —————————————— 路由 ——————————————
+
+async function route(req, res, url) {
+  const method = req.method ?? 'GET';
+  const path = url.pathname;
+
+  if (method === 'OPTIONS') {
+    res.writeHead(204, {
+      'access-control-allow-origin': '*',
+      'access-control-allow-headers': 'content-type,authorization',
+      'access-control-allow-methods': 'GET,POST,PUT,DELETE,OPTIONS',
+      'access-control-max-age': '86400',
+    });
+    res.end();
+    return;
+  }
+
+  if (path === '/' && method === 'GET') {
+    const body = `<!doctype html><meta charset="utf-8"><title>hyw 成绩服务</title>
+<body style="font:16px/1.7 system-ui;background:#0b0d12;color:#e8eaf0;padding:40px">
+<h1>hyw 账号 / 云成绩服务</h1>
+<p>版本 ${VERSION} ・ 用户 ${data.users.length} ・ 在线会话 ${data.sessions.length}</p>
+<p>客户端在「设置 → 服务器地址」里填这个地址（<code>http://本机地址:${port}/api</code>）。</p>
+<p>状态接口：<a href="/api/health" style="color:#6cf">/api/health</a></p>
+</body>`;
+    res.writeHead(200, {
+      'content-type': 'text/html; charset=utf-8',
+      'content-length': Buffer.byteLength(body),
+      'access-control-allow-origin': '*',
+    });
+    res.end(body);
+    return;
+  }
+
+  if (!path.startsWith('/api/')) {
+    sendError(res, 404, '没有这个接口');
+    return;
+  }
+
+  const segments = path.slice('/api/'.length).split('/');
+
+  if (segments[0] === 'health' && segments.length === 1 && method === 'GET') {
+    send(res, 200, {
+      ok: true,
+      version: VERSION,
+      users: data.users.length,
+      uptime: Math.round(process.uptime()),
+    });
+    return;
+  }
+
+  if (segments[0] === 'register' && segments.length === 1 && method === 'POST') {
+    if (rateLimited(clientIp(req))) {
+      sendError(res, 429, '尝试太频繁，稍后再试');
+      return;
+    }
+    const body = await readJson(req);
+    const username = typeof body.username === 'string' ? body.username.trim() : '';
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (!USERNAME_RE.test(username)) {
+      sendError(res, 400, '用户名要 2~20 个字符，只能用中文、字母、数字、下划线、短横线');
+      return;
+    }
+    if (password.length < MIN_PASSWORD) {
+      sendError(res, 400, `密码至少 ${MIN_PASSWORD} 个字符`);
+      return;
+    }
+    if (data.users.some((u) => u.username === username)) {
+      sendError(res, 409, '用户名已被占用');
+      return;
+    }
+
+    const salt = randomBytes(16).toString('hex');
+    const user = {
+      id: `u_${randomBytes(6).toString('hex')}`,
+      username,
+      salt,
+      hash: hashPassword(password, salt),
+      createdAt: Date.now(),
+    };
+    data.users.push(user);
+    data.scores[user.id] = {};
+    const token = createSession(user.id);
+    saveData();
+    send(res, 201, { token, user: publicUser(user) });
+    return;
+  }
+
+  if (segments[0] === 'login' && segments.length === 1 && method === 'POST') {
+    if (rateLimited(clientIp(req))) {
+      sendError(res, 429, '尝试太频繁，稍后再试');
+      return;
+    }
+    const body = await readJson(req);
+    const username = typeof body.username === 'string' ? body.username.trim() : '';
+    const password = typeof body.password === 'string' ? body.password : '';
+    const user = data.users.find((u) => u.username === username);
+    // 用户名不存在和密码不对返回同一句话，不告诉别人这个名字有没有被占用
+    if (!user || !verifyPassword(password, user)) {
+      sendError(res, 401, '用户名或密码不对');
+      return;
+    }
+    const token = createSession(user.id);
+    saveData();
+    send(res, 200, { token, user: publicUser(user) });
+    return;
+  }
+
+  // 下面几个都要登录
+  const token = bearer(req);
+  const user = token ? userByToken(token) : null;
+  if (!user) {
+    sendError(res, 401, '请先登录');
+    return;
+  }
+  const myScores = (data.scores[user.id] ??= {});
+
+  if (segments[0] === 'logout' && segments.length === 1 && method === 'POST') {
+    data.sessions = data.sessions.filter((s) => s.token !== token);
+    saveData();
+    res.writeHead(204, { 'access-control-allow-origin': '*' });
+    res.end();
+    return;
+  }
+
+  if (segments[0] === 'me' && segments.length === 1 && method === 'GET') {
+    send(res, 200, { user: publicUser(user), scores: myScores });
+    return;
+  }
+
+  if (segments[0] === 'scores' && segments.length === 1 && method === 'GET') {
+    send(res, 200, { scores: myScores });
+    return;
+  }
+
+  if (segments[0] === 'scores' && segments.length === 2) {
+    let chartId = '';
+    try {
+      chartId = decodeURIComponent(segments[1]);
+    } catch {
+      sendError(res, 400, '谱面标识不是合法的 URL 编码');
+      return;
+    }
+    chartId = chartId.trim();
+    if (chartId === '' || chartId.length > 120) {
+      sendError(res, 400, '谱面标识不能为空，也不要超过 120 个字符');
+      return;
+    }
+
+    if (method === 'PUT') {
+      const body = await readJson(req);
+      const score = sanitizeScore(body);
+      const current = myScores[chartId] ?? null;
+      const isBest = isBetter(score, current);
+      if (isBest) {
+        myScores[chartId] = score;
+        saveData();
+      }
+      send(res, 200, { score: myScores[chartId], isBest });
+      return;
+    }
+
+    if (method === 'DELETE') {
+      delete myScores[chartId];
+      saveData();
+      res.writeHead(204, { 'access-control-allow-origin': '*' });
+      res.end();
+      return;
+    }
+  }
+
+  sendError(res, 404, '没有这个接口');
+}
+
+const server = createServer((req, res) => {
+  const started = process.hrtime.bigint();
+  const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+
+  res.on('finish', () => {
+    const ms = Number(process.hrtime.bigint() - started) / 1e6;
+    console.log(`${req.method} ${url.pathname} → ${res.statusCode} ${ms.toFixed(1)}ms`);
+  });
+
+  route(req, res, url).catch((err) => {
+    const status = typeof err?.status === 'number' ? err.status : 500;
+    if (status >= 500) {
+      console.error(`处理 ${req.method} ${url.pathname} 时出错：`, err);
+      sendError(res, 500, '服务器内部错误');
+    } else {
+      sendError(res, status, err?.message ?? '请求有问题');
+    }
+  });
+});
+
+// 单个请求出问题不该把服务带走
+process.on('uncaughtException', (err) => console.error('未捕获异常：', err));
+process.on('unhandledRejection', (err) => console.error('未处理的 Promise 拒绝：', err));
+
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.on(signal, () => {
+    saveData();
+    console.log('\n已保存数据，退出');
+    process.exit(0);
+  });
+}
+
+try {
+  mkdirSync(dirname(dbPath), { recursive: true });
+} catch {
+  // 目录已经存在，忽略
+}
+
+server.listen(port, host, () => {
+  console.log(`hyw 成绩服务已启动 http://${host}:${port}  数据文件 ${dbPath}`);
+});
