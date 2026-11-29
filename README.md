@@ -134,6 +134,11 @@ hyw.lineInfo(0)               // 第 0 条判定线当前的 scaleX/scaleY、alp
 - `hyw-ios-ipa` → **未签名**的 ipa。iOS 必须签名才能装，用 AltStore / Sideloadly 这类工具
   （免费 Apple ID 就行，签名 7 天有效）重签后再装；不能直接拖进 Finder
 
+**推 `v*` 标签时还会自动发 Release**：APK 以 `hyw-<标签名>.apk` 的名字挂到
+[Releases](https://github.com/CRkflhyw/hyw/releases) 上。Artifacts 要登录 GitHub 才能下载，
+Release 里的附件谁都能直接下 —— 分享的时候给这个链接就行，手机上点开就能装。
+（`workflow_dispatch` 手动触发的构建没有 tag，不会发 Release，只在 Artifacts 里。）
+
 **包里有什么**：`webDir` 是 `dist/`，也就是构建时 `charts/` 目录里的谱面。仓库里只提交了
 `Celd.pez`，`Algebra.pez` 是第三方谱面、已被 `.gitignore` 排除 —— 所以从仓库构建出来的包里
 **只有 Celd，没有 Algebra**（当前产物：APK 6.4 MB、IPA 3.4 MB；真混进 18 MB 的 Algebra 不可能这么小）。

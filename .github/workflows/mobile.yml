@@ -10,6 +10,9 @@ jobs:
   android:
     name: Android APK
     runs-on: ubuntu-latest
+    # 打 tag 时把 APK 发进 Releases，需要 GITHUB_TOKEN 能写仓库内容
+    permissions:
+      contents: write
     env:
       # 每次构建都往上加，装过一次之后才能覆盖安装（签名一致的前提下）
       HYW_VERSION_CODE: ${{ github.run_number }}
@@ -82,6 +85,33 @@ jobs:
         with:
           name: hyw-android-apk
           path: android/app/build/outputs/apk/**/*.apk
+
+      # Artifacts 要登录 GitHub 才能下载；挂进 Releases 就能直接把链接发给别人 / 在手机上点开下载
+      - name: 发 Release（只在推 tag 时跑）
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=$(find android/app/build/outputs/apk -name '*.apk' | head -1)
+          ASSET="hyw-${GITHUB_REF_NAME}.apk"
+          cp "$APK" "$ASSET"
+          if [ "$want_release" = "1" ]; then
+            SIGN="release 签名，签名固定，以后的新版本可以直接覆盖安装"
+          else
+            SIGN="debug 签名，CI 每次的调试签名都不同，覆盖安装前要先卸载旧版"
+          fi
+          printf '%s\n' \
+            "Android 安装包（$SIGN）。" \
+            "" \
+            "手机打开「允许安装未知来源」后直接安装。包里只有 Celd 一张谱面。" \
+            > "$RUNNER_TEMP/notes.md"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            # 重跑同一个 tag：Release 已存在，只覆盖附件
+            gh release upload "$GITHUB_REF_NAME" "$ASSET" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$ASSET" \
+              --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
 
   ios:
     name: iOS 未签名 IPA
