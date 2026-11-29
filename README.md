@@ -4,6 +4,15 @@ Phigros 谱面预览与游玩 —— 在浏览器里导入 `.pez` 谱面包，�
 
 基于 Vite + TypeScript + Pixi.js，自带一套 RPE 谱面解析器和判定层。
 
+## 直接下载安装
+
+| 平台 | 下载 | 说明 |
+| --- | --- | --- |
+| Android | [Releases 里的 `hyw-*.apk`](https://github.com/CRkflhyw/hyw/releases/latest) | 手机开「允许安装未知来源」直接装；Release 的附件**不用登录**也能下 |
+| iPhone | 仓库根目录的 [`hyw-unsigned.ipa`](hyw-unsigned.ipa) | **未签名**，用 Sideloadly / AltStore 配自己的 Apple ID 重签后安装（免费 Apple ID 签名 7 天有效）；装了 TrollStore 的设备可以直接装 |
+
+两个包里都只有 `Celd` 一张谱面（第三方的 `Algebra.pez` 既没进仓库也没进包）。想自己重新打，见下面的「打包成手机 App」。
+
 ## 功能
 
 - **新手教程**：主菜单里的「新手教程」讲清楚四种音符怎么打、判定与计分的算法、界面上的控件，
