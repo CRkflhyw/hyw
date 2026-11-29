@@ -12,6 +12,7 @@
     "check:judgment": "rolldown tools/judgment-check.ts -o .tmp/judgment-check.mjs --format esm --platform node && node .tmp/judgment-check.mjs",
     "check:text": "rolldown tools/text-check.ts -o .tmp/text-check.mjs --format esm --platform node && node .tmp/text-check.mjs",
     "mobile:sync": "npm run build && cap sync",
+    "notes": "node tools/release-notes.mjs",
     "exe": "node tools/build-exe.mjs",
     "exe:fast": "electron-builder --win portable"
   },

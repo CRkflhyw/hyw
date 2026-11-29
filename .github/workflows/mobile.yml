@@ -95,23 +95,24 @@ jobs:
           APK=$(find android/app/build/outputs/apk -name '*.apk' | head -1)
           ASSET="hyw-${GITHUB_REF_NAME}.apk"
           cp "$APK" "$ASSET"
-          if [ "$want_release" = "1" ]; then
-            SIGN="release 签名，签名固定，以后的新版本可以直接覆盖安装"
-          else
-            SIGN="debug 签名，CI 每次的调试签名都不同，覆盖安装前要先卸载旧版"
-          fi
-          printf '%s\n' \
-            "Android 安装包（$SIGN）。" \
-            "" \
-            "手机打开「允许安装未知来源」后直接安装。包里只有 Celd 一张谱面。" \
-            > "$RUNNER_TEMP/notes.md"
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            # 重跑同一个 tag：Release 已存在，只覆盖附件
-            gh release upload "$GITHUB_REF_NAME" "$ASSET" --clobber
-          else
-            gh release create "$GITHUB_REF_NAME" "$ASSET" \
-              --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
-          fi
+          # 正文（含「这一版改了什么」）统一由脚本从 CHANGELOG.md 生成，三个 job 写的是同一份
+          node tools/release-notes.mjs --tag "$GITHUB_REF_NAME" \
+            --signed="${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}" > "$RUNNER_TEMP/notes.md"
+          for attempt in 1 2 3 4 5; do
+            if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              # 重跑同一个 tag：Release 已存在，更新说明并覆盖附件
+              gh release edit "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" --repo "$GITHUB_REPOSITORY" \
+                && gh release upload "$GITHUB_REF_NAME" "$ASSET" --clobber --repo "$GITHUB_REPOSITORY" && exit 0
+            else
+              gh release create "$GITHUB_REF_NAME" "$ASSET" \
+                --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" \
+                --repo "$GITHUB_REPOSITORY" && exit 0
+            fi
+            echo "第 $attempt 次没成功（可能另一个 job 正在建同一个 Release），等 15 秒重试"
+            sleep 15
+          done
+          echo "::error::五次都没能把 APK 挂进 Release"
+          exit 1
 
   windows:
     name: Windows 单文件 exe
@@ -153,20 +154,18 @@ jobs:
         run: |
           ASSET="hyw-${GITHUB_REF_NAME}-win.exe"
           cp dist-exe/hyw-win-portable.exe "$ASSET"
-          printf '%s\n' \
-            'Windows 单文件版（免安装，双击即玩）。' \
-            '' \
-            '谱面只有 Celd 一张。' \
-            > notes-win.md
+          node tools/release-notes.mjs --tag "$GITHUB_REF_NAME" \
+            --signed="${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}" > notes.md
           for attempt in 1 2 3 4 5; do
             if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-              gh release upload "$GITHUB_REF_NAME" "$ASSET" --clobber --repo "$GITHUB_REPOSITORY" && exit 0
+              gh release edit "$GITHUB_REF_NAME" --notes-file notes.md --repo "$GITHUB_REPOSITORY" \
+                && gh release upload "$GITHUB_REF_NAME" "$ASSET" --clobber --repo "$GITHUB_REPOSITORY" && exit 0
             else
               gh release create "$GITHUB_REF_NAME" "$ASSET" \
-                --title "$GITHUB_REF_NAME" --notes-file notes-win.md \
+                --title "$GITHUB_REF_NAME" --notes-file notes.md \
                 --repo "$GITHUB_REPOSITORY" && exit 0
             fi
-            echo "第 $attempt 次没成功，等 15 秒重试"
+            echo "第 $attempt 次没成功（可能另一个 job 正在建同一个 Release），等 15 秒重试"
             sleep 15
           done
           echo "::error::五次都没能把 exe 挂进 Release"
@@ -247,23 +246,21 @@ jobs:
           cd "$RUNNER_TEMP"
           ASSET="hyw-${GITHUB_REF_NAME}-unsigned.ipa"
           cp hyw-unsigned.ipa "$ASSET"
-          printf '%s\n' \
-            "iPhone 安装包（**未签名**）。" \
-            "" \
-            "用 Sideloadly / AltStore 用自己的 Apple ID 重签后安装（免费 Apple ID 签名 7 天有效）；" \
-            "装了 TrollStore 的设备可以直接装。包里只有 Celd 一张谱面。" \
-            > notes-ios.md
+          # 脚本要写全路径：这一步 cd 到了 $RUNNER_TEMP，那儿不是仓库
+          node "$GITHUB_WORKSPACE/tools/release-notes.mjs" --tag "$GITHUB_REF_NAME" \
+            --signed="${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}" > notes-ios.md
           for attempt in 1 2 3 4 5; do
             # 注意要显式 --repo：这个 step 在 $RUNNER_TEMP 里跑，那儿不是 git 仓库，
             # gh 自己推断不出仓库名
             if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-              gh release upload "$GITHUB_REF_NAME" "$ASSET" --clobber --repo "$GITHUB_REPOSITORY" && exit 0
+              gh release edit "$GITHUB_REF_NAME" --notes-file notes-ios.md --repo "$GITHUB_REPOSITORY" \
+                && gh release upload "$GITHUB_REF_NAME" "$ASSET" --clobber --repo "$GITHUB_REPOSITORY" && exit 0
             else
               gh release create "$GITHUB_REF_NAME" "$ASSET" \
                 --title "$GITHUB_REF_NAME" --notes-file notes-ios.md \
                 --repo "$GITHUB_REPOSITORY" && exit 0
             fi
-            echo "第 $attempt 次没成功（可能 Release 正在被 Android 那条创建），等 15 秒重试"
+            echo "第 $attempt 次没成功（可能 Release 正在被别的 job 创建），等 15 秒重试"
             sleep 15
           done
           echo "::error::五次都没能把 ipa 挂进 Release"

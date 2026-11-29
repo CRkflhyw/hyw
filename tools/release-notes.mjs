@@ -1,0 +1,79 @@
+#!/usr/bin/env node
+/**
+ * 生成 Release 的正文：从 CHANGELOG.md 取当前标签那一节，前面拼一张「这个版本装哪个」的表。
+ *
+ * 三个平台的 job 都调用它生成**同一份**正文，所以 Release 由谁先创建、谁后补写都不会歪 ——
+ * 以前是各写各的，正文里可能只提了 iPhone 却挂着 Windows 的 exe。
+ *
+ * 用法：node tools/release-notes.mjs --tag v0.2.4 [--signed]
+ *   --signed  Android 包是 release 签名（仓库配了 keystore 的 4 个 Secrets），不给就按 debug 签名写。
+ */
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const REPO_URL = `https://github.com/${process.env.GITHUB_REPOSITORY ?? 'CRkflhyw/hyw'}`;
+
+const args = new Map();
+for (let i = 2; i < process.argv.length; i++) {
+  const arg = process.argv[i];
+  if (!arg.startsWith('--')) continue;
+  const eq = arg.indexOf('=');
+  if (eq !== -1) {
+    args.set(arg.slice(2, eq), arg.slice(eq + 1));
+    continue;
+  }
+  const next = process.argv[i + 1];
+  if (next && !next.startsWith('--')) {
+    args.set(arg.slice(2), next);
+    i++;
+  } else {
+    args.set(arg.slice(2), true);
+  }
+}
+
+const tag = args.get('tag');
+if (typeof tag !== 'string' || tag === '') {
+  console.error('用法：node tools/release-notes.mjs --tag v0.2.4 [--signed]');
+  process.exit(2);
+}
+const signedArg = args.get('signed');
+// `--signed` 等价于 `--signed=true`；写成 `--signed=false` 表示明确按 debug 签名写
+const signed = signedArg === true || String(signedArg) === 'true';
+
+/** 取 CHANGELOG 里这个标签那一节（标题形如 `## v0.2.4 — 2026-11-29`），取不到就返回空串 */
+function changelogSection(tag) {
+  const lines = readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8').split(/\r?\n/);
+  const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // 标题后面必须跟破折号：否则取 v0.1.0 时「## v0.1.0 之前」之类也会被算进去
+  const heading = new RegExp(`^##\\s+${escape(tag)}\\s+—`);
+  const start = lines.findIndex((line) => heading.test(line));
+  if (start === -1) return '';
+  const end = lines.findIndex((line, i) => i > start && /^##\s/.test(line));
+  return lines.slice(start + 1, end === -1 ? lines.length : end).join('\n').trim();
+}
+
+const apkSigning = signed
+  ? 'release 签名，签名固定，以后的新版本可以直接覆盖安装'
+  : 'debug 签名，CI 每次的调试签名都不一样，覆盖安装前要先卸载旧版';
+
+const downloads = [
+  '这个版本的文件（就是本页列出的那几个附件）：',
+  '',
+  '| 平台 | 文件 | 怎么装 |',
+  '| --- | --- | --- |',
+  `| Windows | \`hyw-${tag}-win.exe\` | 单文件免安装，双击即玩（108 MB） |`,
+  `| Android | \`hyw-${tag}.apk\` | 手机打开「允许安装未知来源」直接装；${apkSigning} |`,
+  `| iPhone | \`hyw-${tag}-unsigned.ipa\` | **未签名**，用 Sideloadly / AltStore 配自己的 Apple ID 重签后安装` +
+    '（免费 Apple ID 签名 7 天有效）；装了 TrollStore 的设备可以直接装 |',
+  '',
+  '三个包里都只有 `Celd` 一张谱面（第三方的 `Algebra` 没进包）。',
+].join('\n');
+
+const section = changelogSection(tag);
+const changes = section === ''
+  ? `这一版改了什么见仓库里的 [CHANGELOG.md](${REPO_URL}/blob/main/CHANGELOG.md)。`
+  : `## 这一版改了什么\n\n${section}`;
+
+console.log(`${downloads}\n\n${changes}\n\n> 更早的版本见[更新日志](${REPO_URL}/blob/main/CHANGELOG.md)。`);

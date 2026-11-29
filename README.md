@@ -13,7 +13,8 @@ Phigros 谱面预览与游玩 —— 在浏览器里导入 `.pez` 谱面包，�
 | iPhone | 仓库根目录的 [`hyw-unsigned.ipa`](hyw-unsigned.ipa) | **未签名**，用 Sideloadly / AltStore 配自己的 Apple ID 重签后安装（免费 Apple ID 签名 7 天有效）；装了 TrollStore 的设备可以直接装 |
 
 Release 的附件**不用登录 GitHub** 就能下载。三个包里都只有 `Celd` 一张谱面
-（第三方的 `Algebra.pez` 既没进仓库也没进包）。想自己重新打，见下面的「打包成 App」。
+（第三方的 `Algebra.pez` 既没进仓库也没进包）。每个版本改了什么记在 [CHANGELOG.md](CHANGELOG.md)，
+Release 页面上的说明也是从那里取的 —— 见下面的「[更新日志](#更新日志)」。想自己重新打，见「打包成 App」。
 
 ## 功能
 
@@ -49,6 +50,7 @@ npm run dev
 | `npm run check` | 只做类型检查（`tsc --noEmit`） |
 | `npm run check:judgment` | 运行判定层自检脚本 |
 | `npm run check:text` | 运行文字事件自检脚本（显示时长、清除、打字机） |
+| `npm run notes -- --tag v0.2.4` | 在终端预览某个版本的 Release 说明 |
 
 ## 操作
 
@@ -164,6 +166,11 @@ npm run exe        # 构建 + 打包，产物在 dist-exe/hyw-win-portable.exe�
 Artifacts 要登录 GitHub 才能下载，Release 里的附件谁都能直接下 —— 分享的时候给这个链接就行，
 手机上点开就能装。（`workflow_dispatch` 手动触发的构建没有 tag，不会发 Release，只在 Artifacts 里。）
 
+**Release 的说明是自动填的**：三个 job 都会调 `tools/release-notes.mjs`，它从 `CHANGELOG.md` 取
+当前标签那一节，拼成「这个版本装哪个 + 这一版改了什么」。所以想改某个版本的介绍，改 `CHANGELOG.md`
+（标题保持 `## vX.Y.Z — 日期` 的格式）再重推标签，别直接去 Release 页面上写 ——
+重复推同一个标签时，这一步会顺便把已存在的 Release 的说明也更新掉（附件同样覆盖）。
+
 **包里有什么**：`webDir` 是 `dist/`，也就是构建时 `charts/` 目录里的谱面。仓库里只提交了
 `Celd.pez`，`Algebra.pez` 是第三方谱面、已被 `.gitignore` 排除 —— 所以从仓库构建出来的包里
 **只有 Celd，没有 Algebra**（当前产物：APK 6.7 MB、IPA 3.4 MB、exe 108 MB；真混进 18 MB 的
@@ -203,6 +210,24 @@ cd android && ./gradlew assembleDebug     # 产物在 app/build/outputs/apk/debu
   App Store Connect API key 放进 Secrets，再用 `xcodebuild -exportArchive` 导出
 
 装了 TrollStore（只支持部分 iOS 版本）的设备可以直接装未签名的 ipa，不需要任何账号。
+
+## 更新日志
+
+**版本号跟着打包产物走**：网页部分（`npm run dev` / `npm run preview`）永远是仓库里最新的一份，
+不单独发版本；只有打出来的 APK / IPA / exe 才对应一个版本号。每个版本改了什么记在
+[CHANGELOG.md](CHANGELOG.md)，Release 页面上的说明就是从这里取的（见上面「Release 的说明是自动填的」）。
+
+| 版本 | 日期 | 这一版做了什么 |
+| --- | --- | --- |
+| [v0.2.4](https://github.com/CRkflhyw/hyw/releases/tag/v0.2.4) | 2026-11-29 | 新增 Windows 单文件 exe；未签名的 ipa 放进仓库 |
+| [v0.2.3](https://github.com/CRkflhyw/hyw/releases/tag/v0.2.3) | 2026-11-29 | 修 iOS 上传 Release 失败（`gh` 推断不出仓库名） |
+| [v0.2.2](https://github.com/CRkflhyw/hyw/releases/tag/v0.2.2) | 2026-11-29 | 未签名的 ipa 也挂进 Release |
+| [v0.2.1](https://github.com/CRkflhyw/hyw/releases/tag/v0.2.1) | 2026-11-29 | 推 `v*` 标签后自动发 Release |
+| [v0.2.0](https://github.com/CRkflhyw/hyw/releases/tag/v0.2.0) | 2026-11-29 | 支持 Android release 签名 |
+| [v0.1.1](https://github.com/CRkflhyw/hyw/releases/tag/v0.1.1) | 2026-11-28 | iOS 打包加自诊断，兼容没有 workspace 的工程 |
+| [v0.1.0](https://github.com/CRkflhyw/hyw/releases/tag/v0.1.0) | 2026-11-28 | 第一次出安装包：APK + 未签名 IPA |
+
+打版本号之前的网页阶段（谱面解析与渲染、判定层、新手教程等）也写在 [CHANGELOG.md](CHANGELOG.md) 里。
 
 ## 许可证
 
