@@ -195,11 +195,14 @@ jobs:
             "装了 TrollStore 的设备可以直接装。包里只有 Celd 一张谱面。" \
             > notes-ios.md
           for attempt in 1 2 3 4 5; do
-            if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-              gh release upload "$GITHUB_REF_NAME" "$ASSET" --clobber && exit 0
+            # 注意要显式 --repo：这个 step 在 $RUNNER_TEMP 里跑，那儿不是 git 仓库，
+            # gh 自己推断不出仓库名
+            if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              gh release upload "$GITHUB_REF_NAME" "$ASSET" --clobber --repo "$GITHUB_REPOSITORY" && exit 0
             else
               gh release create "$GITHUB_REF_NAME" "$ASSET" \
-                --title "$GITHUB_REF_NAME" --notes-file notes-ios.md && exit 0
+                --title "$GITHUB_REF_NAME" --notes-file notes-ios.md \
+                --repo "$GITHUB_REPOSITORY" && exit 0
             fi
             echo "第 $attempt 次没成功（可能 Release 正在被 Android 那条创建），等 15 秒重试"
             sleep 15
