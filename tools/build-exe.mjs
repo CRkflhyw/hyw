@@ -65,10 +65,13 @@ try {
   run('npm', ['run', 'build']);
 
   // 3) 打包
+  //    --publish never 是必须的：在 tag 上跑时 electron-builder 会「隐式发布」，
+  //    想自己去建 GitHub Release，而这一步的环境里没有 GH_TOKEN，于是直接报错退出。
+  //    发布交给 CI 的 gh release 那一步，别让它插手。
   if (TARGET === 'linux') {
-    run('npx', ['electron-builder', '--linux', 'AppImage'], MIRRORS);
+    run('npx', ['electron-builder', '--linux', 'AppImage', '--publish', 'never'], MIRRORS);
   } else {
-    run('npx', ['electron-builder', '--win', 'portable'], MIRRORS);
+    run('npx', ['electron-builder', '--win', 'portable', '--publish', 'never'], MIRRORS);
   }
 } finally {
   restore();
