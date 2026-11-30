@@ -58,6 +58,14 @@ let lineTextures: LineTextures | null = null;
 
 /** 游玩模式才有判定和计分；演示模式（设置里的开关）进谱面时不打开它 */
 let playMode = true;
+/**
+ * 按设置里的「演示模式」决定这一局是游玩还是观赏。
+ * 进谱面、「继续游玩」、以及开关被拨动时都要调它 ——
+ * 只在 startPlaying 里算一次的话，「先开演示模式再点继续游玩」会变成带判定的游玩模式。
+ */
+function applyPlayMode(): void {
+  playMode = !settings.demoMode;
+}
 type Screen = 'home' | 'import' | 'tutorial' | 'play' | 'settings' | 'account' | 'result';
 let screen: Screen = 'home';
 /** 设置/账号是从哪个画面进去的，返回时回到那儿 */
@@ -65,6 +73,12 @@ let settingsReturn: Screen = 'home';
 let accountReturn: Screen = 'settings';
 /** 这一局是否已经出过结算，避免每帧重复触发 */
 let resultShown = false;
+/**
+ * 上一次离开游玩画面的原因。
+ * 「打着打着回主菜单」这种问题不好复现，所以每次离开都记一笔，
+ * 控制台里 `hyw.info().lastExitReason` 就能看到是谁把它送回去的。
+ */
+let lastExitReason = '';
 
 const session = new PlaySession();
 
@@ -123,6 +137,17 @@ function showScreen(next: Screen): void {
 function openSettings(from: Screen): void {
   settingsReturn = from;
   showScreen('settings');
+}
+
+/**
+ * 回主菜单。所有从游玩画面退出的地方都走这里，顺手记下原因 ——
+ * 见 `lastExitReason` 的注释。
+ */
+function leavePlay(reason: string): void {
+  lastExitReason = reason;
+  paused = false;
+  console.info(`[hyw] 离开游玩画面：${reason}`);
+  showScreen('home');
 }
 
 function openAccount(from: Screen): void {
@@ -316,7 +341,7 @@ async function loadPezFile(file: File): Promise<void> {
 
 /** 切到游玩画面并从头开始播放 */
 function startPlaying(): void {
-  playMode = !settings.demoMode;
+  applyPlayMode();
   paused = false;
   showScreen('play');
   restartSession();
@@ -412,7 +437,13 @@ function syncPauseUi(): void {
   $('pause-btn').hidden = chart === null || screen !== 'play' || !playing;
   $('watch-badge').hidden = !(chart !== null && screen === 'play' && !playMode);
   // 暂停浮层就是「继续」的入口，只要停在游玩画面上就该在（结算页除外）
-  $('pause-overlay').hidden = !(chart !== null && screen === 'play' && paused && !resultShown);
+  const showOverlay = chart !== null && screen === 'play' && paused && !resultShown;
+  $('pause-overlay').hidden = !showOverlay;
+  if (showOverlay) {
+    // 别让上一个点过的按钮留着焦点：那样敲回车/空格会直接点到它（曾经这样误触过返回主菜单）
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== document.body) active.blur();
+  }
 }
 
 /**
@@ -612,6 +643,10 @@ $<HTMLInputElement>('offset-input').addEventListener('change', (event) => {
 $<HTMLInputElement>('demo-mode').addEventListener('change', (event) => {
   settings.demoMode = (event.target as HTMLInputElement).checked;
   saveSettings();
+  // 已经载着谱面时也要立刻生效（比如中途进设置拨开关，再回去继续）
+  applyPlayMode();
+  renderGameHud(true);
+  syncPauseUi();
   setStatus(settings.demoMode ? '演示模式：进谱面只播放，不判定、不结算' : '游玩模式：有判定和结算');
   window.setTimeout(() => setStatus(''), 2600);
 });
@@ -845,11 +880,14 @@ $('settings-back').addEventListener('click', () => showScreen(settingsReturn));
 $('account-back').addEventListener('click', () => showScreen(accountReturn));
 $('go-resume').addEventListener('click', () => {
   if (!chart) return;
+  // 继续游玩也要按当前的演示模式设置走，不能沿用上一局的状态
+  applyPlayMode();
   paused = true;
   showScreen('play');
   $('pause-note').textContent = `${chart.meta.name} · ${chart.meta.level}`;
   updateChartInfo();
   renderGameHud(true);
+  syncPauseUi();
 });
 
 $('pause-btn').addEventListener('click', pauseGame);
@@ -861,14 +899,13 @@ $('pause-restart').addEventListener('click', () => {
 });
 $('pause-settings').addEventListener('click', () => openSettings('play'));
 $('pause-home').addEventListener('click', () => {
-  paused = false;
   $('pause-overlay').hidden = true;
-  showScreen('home');
+  leavePlay('暂停菜单里点了返回主菜单');
 });
 
 $('result-retry').addEventListener('click', () => startPlaying());
 $('result-settings').addEventListener('click', () => openSettings('result'));
-$('result-back').addEventListener('click', () => showScreen('home'));
+$('result-back').addEventListener('click', () => leavePlay('结算页点了返回主菜单'));
 
 $('file').addEventListener('change', (event) => {
   const target = event.target as HTMLInputElement;
@@ -939,11 +976,10 @@ window.addEventListener('keydown', (event) => {
     clock.seek(0);
     void resumeGame();
   } else if (event.key === 'Escape') {
+    // Esc 只管暂停 / 继续：打歌时误触一下就把整首丢掉太伤了，
+    // 回主菜单改成必须点暂停菜单里的「返回主菜单」
     if (clock.isPlaying) pauseGame();
-    else {
-      paused = false;
-      showScreen('home');
-    }
+    else void resumeGame();
   } else if (event.key === 'ArrowLeft' && !clock.isPlaying) {
     // 检查谱面用：界面上没有进度条了，键盘还留着跳时间的口子
     clock.seek(clock.seconds - 5);
@@ -1061,6 +1097,8 @@ window.hyw = {
       seconds: Number(chartSeconds().toFixed(3)),
       offsetMs: Math.round(settings.offset * 1000),
       demoMode: settings.demoMode,
+      /** 上一次离开游玩画面的原因（排查「打着打着回主菜单」这类问题用） */
+      lastExitReason,
       lineTextures: lineTextures ? lineTextures.map.size : 0,
       missingTextures: lineTextures ? lineTextures.missing : [],
       texturedLines: renderer.lastFrame.texturedLines,
@@ -1158,13 +1196,16 @@ window.hyw = {
  * 手机竖屏时的提示。
  * 打包的 App 已经锁成横屏了（见 tools/patch-mobile-orientation.mjs），
  * 但用手机浏览器打开网页版时没法强制转屏，只能提示一下；不想看可以关掉。
+ *
+ * 判断条件是「触屏为主」的设备：只看 maxTouchPoints 的话，带触摸屏的笔记本
+ * （鼠标才是主力）也会被当成手机，窗口一竖起来就弹这个挡住画面。
  */
 let rotateHintDismissed = false;
 
 function updateOrientationHint(): void {
   const portrait = window.innerHeight > window.innerWidth;
-  const touch = window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
-  $('rotate-hint').hidden = !(portrait && touch) || rotateHintDismissed;
+  const touchPrimary = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+  $('rotate-hint').hidden = !(portrait && touchPrimary) || rotateHintDismissed;
 }
 
 $('rotate-dismiss').addEventListener('click', () => {

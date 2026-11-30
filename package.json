@@ -16,7 +16,8 @@
     "exe": "node tools/build-exe.mjs",
     "exe:fast": "electron-builder --win portable",
     "server": "node server/index.mjs",
-    "check:server": "node tools/server-check.mjs"
+    "check:server": "node tools/server-check.mjs",
+    "linux": "node tools/build-exe.mjs --linux"
   },
   "dependencies": {
     "fflate": "^0.8.3",
@@ -56,6 +57,15 @@
     },
     "portable": {
       "artifactName": "hyw-win-portable.exe"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Game",
+      "artifactName": "hyw-${version}-linux.${ext}",
+      "synopsis": "Phigros 谱面预览与游玩",
+      "description": "导入 .pez 谱面包，让谱面自己跑一遍看效果，或者亲自上手打。"
     }
   }
 }

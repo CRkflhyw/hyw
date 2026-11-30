@@ -9,12 +9,13 @@ Phigros 谱面预览与游玩 —— 在浏览器里导入 `.pez` 谱面包，�
 | 平台 | 下载 | 说明 |
 | --- | --- | --- |
 | Windows | [最新的 `hyw-*-win.exe`](https://github.com/CRkflhyw/hyw/releases/latest) | 单文件免安装，双击即玩（Electron 打包，108 MB） |
+| Linux | [Releases 里的 `hyw-*-linux.AppImage`](https://github.com/CRkflhyw/hyw/releases) | 免安装：`chmod +x` 之后直接运行（要 FUSE；没有就用 `--appimage-extract` 解压后跑 `squashfs-root/AppRun`） |
 | Android | [Releases 里的 `hyw-*.apk`](https://github.com/CRkflhyw/hyw/releases) | 手机开「允许安装未知来源」直接装 |
 | iPhone | 仓库根目录的 [`hyw-unsigned.ipa`](hyw-unsigned.ipa) | **未签名**，用 Sideloadly / AltStore 配自己的 Apple ID 重签后安装（免费 Apple ID 签名 7 天有效）；装了 TrollStore 的设备可以直接装 |
 
-Release 的附件**不用登录 GitHub** 就能下载。注意**每个 Release 里的附件不一定三端都有**：
-只更新 Windows 的那种版本用四段版本号（例如 `v3.0.0.1`），里面就只有 exe —— 手机端挑最近一个带
-`.apk` / `-unsigned.ipa` 的版本下即可。三个包里都只有 `Celd` 一张谱面
+Release 的附件**不用登录 GitHub** 就能下载。注意**每个 Release 里的附件不一定四端都有**：
+只更新桌面端的版本用四段版本号（例如 `v3.0.1.1`），里面只有 exe 和 AppImage —— 手机端挑最近一个带
+`.apk` / `-unsigned.ipa` 的版本下即可。所有包里都只有 `Celd` 一张谱面
 （第三方的 `Algebra.pez` 既没进仓库也没进包）。每个版本改了什么记在 [CHANGELOG.md](CHANGELOG.md)，
 Release 页面上的说明也是从那里取的 —— 见下面的「[更新日志](#更新日志)」。想自己重新打，见「打包成 App」。
 
@@ -76,8 +77,7 @@ npm run dev
 - **打包的 Windows 版**里**整个键盘的字母**都能当点按用（判定不看位置，所以哪个字母都行；
   滑动音符按一下也算），那时 <kbd>R</kbd> 不再是从头重来（一整套字母都在点按时误触太致命），
   重来走暂停菜单。网页版和手机版还是 D F J K
-- `R`：从头重来
-- `Esc`：暂停；暂停中再按一次回主菜单
+- `Esc`：暂停 / 继续（**不会**直接退出；回主菜单要点暂停菜单里的「返回主菜单」）
 - <kbd>←</kbd> <kbd>→</kbd>：暂停时前后跳 5 秒（打歌界面上没有进度条了，检查谱面用这个）
 - 暂停后可以继续、重来、进设置或返回主菜单；偏移和演示模式都在设置里
 
@@ -203,14 +203,16 @@ hyw.lineInfo(0)               // 第 0 条判定线当前的 scaleX/scaleY、alp
 桌面版用 **Electron**，手机版用 **Capacitor**，都在 **GitHub Actions** 上构建（Windows 上做不了 IPA，
 苹果的工具链只在 macOS；推一个 `v*` 标签就三个包一起出）。
 
-**Windows 单文件 exe**：
+**Windows 单文件 exe / Linux AppImage**：
 
 ```bash
-npm run exe        # 构建 + 打包，产物在 dist-exe/hyw-win-portable.exe（约 108 MB）
+npm run exe        # Windows：构建 + 打包，产物在 dist-exe/hyw-win-portable.exe（约 108 MB）
+npm run linux      # Linux：产物是 dist-exe/hyw-<版本>-linux.AppImage（只能在 Linux 上打）
 ```
 
 想快速试跑（不打包，直接开窗口）：`npx electron .`；加 `HYW_SMOKE=1` 会在启动后把页面状态打印出来再退出，
-用来在没有界面的环境里验证包能不能跑（CI 里就是这么验的）。
+用来在没有界面的环境里验证包能不能跑（CI 里就是这么验的，Linux 那条还会用 xvfb 跑一遍）；
+再加 `HYW_SMOKE_SIZE=1600x900` 会顺手把窗口改成那个尺寸，用来验桌面端的窗口桥。
 
 桌面版有两个坑已经处理掉了：① 页面用自定义协议 `app://` 加载，因为 `file://` 下 Chromium 会因 CORS
 拒绝加载 ES module（白屏）；② 构建脚本 `tools/build-exe.mjs` 会在构建**期间**把 `charts/Algebra.pez`
@@ -234,9 +236,9 @@ Artifacts 要登录 GitHub 才能下载，Release 里的附件谁都能直接下
 （标题保持 `## vX.Y.Z — 日期` 的格式）再重推标签，别直接去 Release 页面上写 ——
 重复推同一个标签时，这一步会顺便把已存在的 Release 的说明也更新掉（附件同样覆盖）。
 
-**四段版本号 = 只出 Windows 包**：`v3.0.0.1` 这种（多一段的）标签表示这次只更新桌面版，
-workflow 开头的 `gate` job 会认出它、让 Android / iOS 两条直接跳过，Release 正文里也只写 exe 那一种。
-想三端一起出就用三段版本号（`v3.0.1` 这种）。
+**四段版本号 = 只出桌面端**：`v3.0.1.1` 这种（多一段的）标签表示这次只更新桌面端
+（Windows 的 exe + Linux 的 AppImage），workflow 开头的 `gate` job 会认出它、让 Android / iOS 两条
+直接跳过，Release 正文里也只写这两种。想四端一起出就用三段版本号（`v3.0.1` 这种）。
 
 **包里有什么**：`webDir` 是 `dist/`，也就是构建时 `charts/` 目录里的谱面。仓库里只提交了
 `Celd.pez`，`Algebra.pez` 是第三方谱面、已被 `.gitignore` 排除 —— 所以从仓库构建出来的包里
@@ -293,6 +295,7 @@ iOS 那边同理：`npx cap add ios` 之后跑 `node tools/patch-mobile-orientat
 
 | 版本 | 日期 | 这一版做了什么 |
 | --- | --- | --- |
+| [v3.0.1.1](https://github.com/CRkflhyw/hyw/releases/tag/v3.0.1.1) | 2026-11-30 | 修演示模式与「继续游玩」不一致、封死打歌误触退主菜单的路；新增 Linux 版 |
 | [v3.0.2](https://github.com/CRkflhyw/hyw/releases/tag/v3.0.2) | 2026-12-01 | 手机端锁横屏；桌面版设置里能改窗口分辨率 |
 | [v3.0.0.1](https://github.com/CRkflhyw/hyw/releases/tag/v3.0.0.1) | 2026-11-29 | 只更新 Windows 版：整个键盘的字母都能当点按用 |
 | [v3.0.0](https://github.com/CRkflhyw/hyw/releases/tag/v3.0.0) | 2026-11-29 | 打歌界面照原版重做、新增设置页与结算页、账号与三端云同步 |

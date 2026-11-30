@@ -5,9 +5,9 @@
  * 三个平台的 job 都调用它生成**同一份**正文，所以 Release 由谁先创建、谁后补写都不会歪 ——
  * 以前是各写各的，正文里可能只提了 iPhone 却挂着 Windows 的 exe。
  *
- * 用法：node tools/release-notes.mjs --tag v0.2.4 [--signed] [--platforms win,apk,ipa]
+ * 用法：node tools/release-notes.mjs --tag v0.2.4 [--signed] [--platforms win,linux,apk,ipa]
  *   --signed     Android 包是 release 签名（仓库配了 keystore 的 4 个 Secrets），不给就按 debug 签名写。
- *   --platforms  这次 Release 里实际有哪些包，只写出来的那几种（默认三个都有）。
+ *   --platforms  这次 Release 里实际有哪些包，只写出来的那几种（默认四个都有）。
  */
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -61,23 +61,28 @@ const apkSigning = signed
 
 const section = changelogSection(tag);
 
-const wanted = String(args.get('platforms') ?? 'win,apk,ipa')
+const wanted = String(args.get('platforms') ?? 'win,linux,apk,ipa')
   .split(',')
   .map((name) => name.trim().toLowerCase())
   .filter((name) => name !== '');
 
 const rows = {
   win: `| Windows | \`hyw-${tag}-win.exe\` | 单文件免安装，双击即玩（108 MB） |`,
+  linux:
+    `| Linux | \`hyw-${tag}-linux.AppImage\` | 免安装：\`chmod +x\` 之后直接运行（要 FUSE；` +
+    '没有的话用 `--appimage-extract` 解压出 `squashfs-root/`，跑里面的 `AppRun`） |',
   apk: `| Android | \`hyw-${tag}.apk\` | 手机打开「允许安装未知来源」直接装；${apkSigning} |`,
   ipa:
     `| iPhone | \`hyw-${tag}-unsigned.ipa\` | **未签名**，用 Sideloadly / AltStore 配自己的 Apple ID 重签后安装` +
     '（免费 Apple ID 签名 7 天有效）；装了 TrollStore 的设备可以直接装 |',
 };
 
-/** 表格里出现哪几行；只出了一端（比如只更新 Windows）时，正文别去提没有的安装包 */
-const listed = ['win', 'apk', 'ipa'].filter((name) => wanted.includes(name));
-const downloadRows = listed.length > 0 ? listed : ['win', 'apk', 'ipa'];
-const howMany = downloadRows.length === 1 ? '包里' : downloadRows.length === 2 ? '两个包里都' : '三个包里都';
+/** 表格里出现哪几行；只出了一端（比如只更新桌面端）时，正文别去提没有的安装包 */
+const allPlatforms = ['win', 'linux', 'apk', 'ipa'];
+const listed = allPlatforms.filter((name) => wanted.includes(name));
+const downloadRows = listed.length > 0 ? listed : allPlatforms;
+const COUNT_WORD = { 1: '包里', 2: '两个包里都', 3: '三个包里都', 4: '四个包里都' };
+const howMany = COUNT_WORD[downloadRows.length] ?? `${downloadRows.length} 个包里都`;
 
 const downloads = [
   '这个版本的文件（就是本页列出的那几个附件）：',

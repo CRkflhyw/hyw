@@ -1,20 +1,30 @@
 /**
- * 打包 Windows 版（单文件 exe）。
+ * 打包桌面版：Windows 单文件 exe、Linux AppImage。
  *
  * 为什么要这个脚本而不是直接 `electron-builder`：
  * 打进包里的谱面 = 构建时 `charts/` 里的内容，而 `charts/Algebra.pez` 是第三方的、
  * 只用于本地测试（已经被 .gitignore 排除）。这里在构建期间把它临时挪出 charts/，
- * 保证 exe 里**只有 Celd**，跑完再原样放回来。
+ * 保证包里**只有 Celd**，跑完再原样放回来。
  *
- *   npm run exe        # 构建 + 打包成 dist-exe/hyw-win-portable.exe
+ *   npm run exe        # Windows：dist-exe/hyw-win-portable.exe
+ *   npm run linux      # Linux：dist-exe/hyw-<版本>-linux.AppImage（要在 Linux 上打）
  */
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 
+/** 打包目标：win（默认）或 linux */
+const TARGET = process.argv.includes('--linux') ? 'linux' : 'win';
 const EXCLUDE = ['charts/Algebra.pez'];
 const moved = [];
+
+/** electron-builder 的二进制都从国内镜像拉，否则它会去 GitHub 慢慢下 */
+const MIRRORS = {
+  ELECTRON_MIRROR: 'https://registry.npmmirror.com/-/binary/electron/',
+  ELECTRON_BUILDER_BINARIES_MIRROR:
+    'https://registry.npmmirror.com/-/binary/electron-builder-binaries/',
+};
 
 function run(command, args, env = {}) {
   const result = spawnSync(command, args, {
@@ -54,15 +64,18 @@ try {
   // 2) 构建网页部分
   run('npm', ['run', 'build']);
 
-  // 3) 打包成单文件 exe（electron-builder 的 portable 目标）
-  //    镜像走国内，否则它会去 GitHub 拉 nsis/winCodeSign
-  run('npx', ['electron-builder', '--win', 'portable'], {
-    ELECTRON_MIRROR: 'https://registry.npmmirror.com/-/binary/electron/',
-    ELECTRON_BUILDER_BINARIES_MIRROR:
-      'https://registry.npmmirror.com/-/binary/electron-builder-binaries/',
-  });
+  // 3) 打包
+  if (TARGET === 'linux') {
+    run('npx', ['electron-builder', '--linux', 'AppImage'], MIRRORS);
+  } else {
+    run('npx', ['electron-builder', '--win', 'portable'], MIRRORS);
+  }
 } finally {
   restore();
 }
 
-console.log('\n完成：dist-exe/hyw-win-portable.exe');
+console.log(
+  TARGET === 'linux'
+    ? '\n完成：dist-exe/ 里的 hyw-*-linux.AppImage'
+    : '\n完成：dist-exe/hyw-win-portable.exe',
+);

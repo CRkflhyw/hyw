@@ -7,27 +7,27 @@ on:
     tags: ['v*']
 
 jobs:
-  # 四段版本号（v3.0.0.1 这种）表示「这次只出 Windows 包」——
+  # 四段版本号（v3.0.1.1 这种）表示「这次只出桌面端的包（Windows + Linux）」——
   # 手机端那两条就不跑了：省一遍 CI，也不会往 Release 里塞跟上一版一模一样的安装包。
   gate:
     name: 判断这次出哪些包
     runs-on: ubuntu-latest
     outputs:
-      windows_only: ${{ steps.check.outputs.windows_only }}
+      desktop_only: ${{ steps.check.outputs.desktop_only }}
     steps:
       - id: check
         run: |
           if [[ "${{ github.ref_type }}" == "tag" && "${{ github.ref_name }}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "windows_only=true" >> "$GITHUB_OUTPUT"
-            echo "::notice::标签 ${{ github.ref_name }} 是四段版本号，这次只出 Windows 包"
+            echo "desktop_only=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::标签 ${{ github.ref_name }} 是四段版本号，这次只出桌面端（Windows + Linux）"
           else
-            echo "windows_only=false" >> "$GITHUB_OUTPUT"
+            echo "desktop_only=false" >> "$GITHUB_OUTPUT"
           fi
 
   android:
     name: Android APK
     needs: gate
-    if: needs.gate.outputs.windows_only != 'true'
+    if: needs.gate.outputs.desktop_only != 'true'
     runs-on: ubuntu-latest
     # 打 tag 时把 APK 发进 Releases，需要 GITHUB_TOKEN 能写仓库内容
     permissions:
@@ -179,7 +179,7 @@ jobs:
           # 只出 Windows 的那种版本（四段版本号），正文里就别提手机端安装包了
           node tools/release-notes.mjs --tag "$GITHUB_REF_NAME" \
             --signed="${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}" \
-            --platforms="${{ needs.gate.outputs.windows_only == 'true' && 'win' || 'win,apk,ipa' }}" > notes.md
+            --platforms="${{ needs.gate.outputs.desktop_only == 'true' && 'win,linux' || 'win,linux,apk,ipa' }}" > notes.md
           for attempt in 1 2 3 4 5; do
             if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
               gh release edit "$GITHUB_REF_NAME" --notes-file notes.md --repo "$GITHUB_REPOSITORY" \
@@ -195,10 +195,77 @@ jobs:
           echo "::error::五次都没能把 exe 挂进 Release"
           exit 1
 
+  linux:
+    name: Linux AppImage
+    needs: gate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      # electron-builder 的二进制从国内镜像拉，快很多
+      ELECTRON_MIRROR: https://registry.npmmirror.com/-/binary/electron/
+      ELECTRON_BUILDER_BINARIES_MIRROR: https://registry.npmmirror.com/-/binary/electron-builder-binaries/
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 装依赖并打包成 AppImage
+        run: |
+          npm ci
+          npm run linux
+
+      - name: 看包里有哪些谱面（Algebra 不该在里面）
+        run: npx asar list dist-exe/linux-unpacked/resources/app.asar | grep -i '\.pez' || true
+
+      # AppImage 在 CI 上没法双击验证，但可以用无头 X 跑一次自检：能打出 SMOKE 就说明打得开
+      - name: 无头环境跑一次自检
+        continue-on-error: true
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb
+          out=$(xvfb-run -a env HYW_SMOKE=1 HYW_SMOKE_SIZE=1600x900 dist-exe/linux-unpacked/hyw --no-sandbox 2>&1 | grep -E '^SMOKE' | tr '\n' ' ')
+          echo "$out"
+          echo "::notice::Linux 包自检：${out:-（没有输出，可能是 xvfb 或沙箱的问题）}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hyw-linux-appimage
+          path: dist-exe/*.AppImage
+
+      - name: 发 Release（只在推 tag 时跑）
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APPIMAGE=$(find dist-exe -maxdepth 1 -name '*.AppImage' | head -1)
+          ASSET="hyw-${GITHUB_REF_NAME}-linux.AppImage"
+          cp "$APPIMAGE" "$ASSET"
+          node tools/release-notes.mjs --tag "$GITHUB_REF_NAME" \
+            --signed="${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}" \
+            --platforms="${{ needs.gate.outputs.desktop_only == 'true' && 'win,linux' || 'win,linux,apk,ipa' }}" > notes-linux.md
+          for attempt in 1 2 3 4 5; do
+            if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              gh release edit "$GITHUB_REF_NAME" --notes-file notes-linux.md --repo "$GITHUB_REPOSITORY" \
+                && gh release upload "$GITHUB_REF_NAME" "$ASSET" --clobber --repo "$GITHUB_REPOSITORY" && exit 0
+            else
+              gh release create "$GITHUB_REF_NAME" "$ASSET" \
+                --title "$GITHUB_REF_NAME" --notes-file notes-linux.md \
+                --repo "$GITHUB_REPOSITORY" && exit 0
+            fi
+            echo "第 $attempt 次没成功（可能另一个 job 正在建同一个 Release），等 15 秒重试"
+            sleep 15
+          done
+          echo "::error::五次都没能把 AppImage 挂进 Release"
+          exit 1
+
   ios:
     name: iOS 未签名 IPA
     needs: gate
-    if: needs.gate.outputs.windows_only != 'true'
+    if: needs.gate.outputs.desktop_only != 'true'
     runs-on: macos-latest
     # 打 tag 时把 ipa 也挂进 Releases（和 APK 共用同一个 Release，谁先跑完谁创建）
     permissions:
