@@ -23,6 +23,7 @@ import { ChartRenderer } from './render/renderer';
 import { chartLibrary } from './ui/chartLibrary';
 import { isDesktopApp } from './ui/platform';
 import { apiBase, defaultServerUrl, saveSettings, settings } from './ui/settings';
+import { desktopWindow, type WindowSizeState } from './ui/windowSize';
 import './style.css';
 
 const $ = <T extends HTMLElement>(id: string): T => {
@@ -669,6 +670,64 @@ $('settings-clear-records').addEventListener('click', () => {
   $('server-url-status').textContent = '本机成绩已清空。';
 });
 
+/**
+ * 桌面版的「窗口分辨率」块。
+ * 网页版和手机版没有 preload 桥，整块藏起来（判断依据只有打包版才有，见 ui/windowSize.ts）。
+ */
+let lastWindowSize: WindowSizeState | null = null;
+
+async function initWindowSizeSettings(): Promise<void> {
+  const bridge = desktopWindow();
+  const block = $('setting-window');
+  if (!bridge) {
+    block.hidden = true;
+    return;
+  }
+  block.hidden = false;
+
+  const row = $('window-presets');
+  const note = $('window-size-note');
+  let fullButton: HTMLButtonElement | null = null;
+
+  const paint = (state: WindowSizeState): void => {
+    lastWindowSize = state;
+    note.textContent = state.fullScreen
+      ? '现在是全屏（F11 也能切）'
+      : `现在是 ${state.width} × ${state.height}`;
+    for (const button of row.querySelectorAll<HTMLButtonElement>('button[data-size]')) {
+      const [w, h] = (button.dataset.size ?? '').split('x').map(Number);
+      button.classList.toggle('active', !state.fullScreen && w === state.width && h === state.height);
+    }
+    if (fullButton) fullButton.textContent = state.fullScreen ? '退出全屏' : '全屏（F11）';
+  };
+
+  const state = await bridge.windowSize();
+  // 档位由主进程给（加一档只用改 electron/main.cjs 里的 PRESETS）
+  for (const preset of state.presets ?? []) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.size = `${preset.width}x${preset.height}`;
+    button.textContent = `${preset.width} × ${preset.height}`;
+    button.addEventListener('click', () => {
+      void bridge.setWindowSize(preset.width, preset.height).then(paint);
+    });
+    row.appendChild(button);
+  }
+
+  fullButton = document.createElement('button');
+  fullButton.type = 'button';
+  fullButton.addEventListener('click', () => {
+    void (async () => {
+      const now = await bridge.windowSize();
+      paint(await bridge.setFullScreen(!now.fullScreen));
+    })();
+  });
+  row.appendChild(fullButton);
+
+  bridge.onWindowChange(paint);
+  paint(state);
+}
+
 // —————————————— 账号 ——————————————
 
 let accountMode: 'login' | 'register' = 'login';
@@ -952,6 +1011,8 @@ declare global {
       records(): Record<string, unknown>;
       /** 账号状态与同步，自动化测试用 */
       account(): Record<string, unknown>;
+      /** 桌面版的窗口尺寸状态；网页版里是 null */
+      desktop(): WindowSizeState | null;
       sync(): Promise<string>;
       signOut(): Promise<void>;
       /** 某条判定线当前的渲染参数，排查贴图尺寸/位置用 */
@@ -1051,6 +1112,7 @@ window.hyw = {
     finishSong();
   },
   records: () => allRecords(),
+  desktop: () => lastWindowSize,
   account: () => ({
     loggedIn: account.loggedIn,
     user: account.user,
@@ -1092,10 +1154,29 @@ window.hyw = {
   calibration,
 };
 
+/**
+ * 手机竖屏时的提示。
+ * 打包的 App 已经锁成横屏了（见 tools/patch-mobile-orientation.mjs），
+ * 但用手机浏览器打开网页版时没法强制转屏，只能提示一下；不想看可以关掉。
+ */
+let rotateHintDismissed = false;
+
+function updateOrientationHint(): void {
+  const portrait = window.innerHeight > window.innerWidth;
+  const touch = window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+  $('rotate-hint').hidden = !(portrait && touch) || rotateHintDismissed;
+}
+
+$('rotate-dismiss').addEventListener('click', () => {
+  rotateHintDismissed = true;
+  updateOrientationHint();
+});
+
 window.addEventListener('resize', () => {
   updateLayout();
   // 留白宽度变了可能要在紧凑/完整两种信息版式之间切换
   updateChartInfo();
+  updateOrientationHint();
 });
 
 // —————————————— 启动 ——————————————
@@ -1105,6 +1186,8 @@ updateLayout();
 fillTutorial();
 applyPlatformHints();
 setAccountMode('login');
+void initWindowSizeSettings();
+updateOrientationHint();
 showScreen('home');
 // ticker 在菜单画面不需要跑，进游玩画面时再启
 app.ticker.stop();

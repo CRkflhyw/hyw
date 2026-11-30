@@ -59,6 +59,8 @@ jobs:
           npx cap add android
           npx cap sync android
           node tools/patch-android-signing.mjs
+          # Capacitor 的模板不锁方向，手机竖着拿就是竖屏界面，这里锁成横屏
+          node tools/patch-mobile-orientation.mjs android
 
       - name: 还原签名密钥（配了 Secrets 才有）
         env:
@@ -218,6 +220,8 @@ jobs:
         run: |
           npx cap add ios
           npx cap sync ios
+          # 同上：只保留横屏方向（脚本找不到目标工程会直接报错，不会悄悄出个竖屏包）
+          node tools/patch-mobile-orientation.mjs ios
 
       - name: 不签名归档并打包成 ipa
         shell: bash

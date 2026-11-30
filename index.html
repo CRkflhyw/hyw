@@ -271,6 +271,17 @@
           </label>
         </section>
 
+        <!-- 只有打包出来的桌面版才有（网页版 / 手机版没有 preload 桥，整块藏起来） -->
+        <section class="setting-block" id="setting-window" hidden>
+          <h3>窗口分辨率</h3>
+          <p class="setting-note">
+            选一次就记住了，下次开窗口直接是这么大。这里说的是<b>画面区域</b>（不含标题栏和边框），
+            也就是谱面能用的像素范围；窗口边框手动拖也行，F11 或右边的按钮切全屏。
+          </p>
+          <div id="window-presets" class="preset-row"></div>
+          <p id="window-size-note" class="setting-note"></p>
+        </section>
+
         <section class="setting-block">
           <h3>账号与云同步</h3>
           <p class="setting-note" id="settings-account-note">未登录。</p>
@@ -330,6 +341,16 @@
     </section>
 
     <div id="status" class="panel" hidden></div>
+
+    <!-- 手机竖屏时的提示：打包的 App 已经锁横屏，用手机浏览器打开时只能提示 -->
+    <div id="rotate-hint" class="rotate-hint" hidden>
+      <div class="rotate-inner">
+        <div class="rotate-icon">⟳</div>
+        <p class="rotate-title">把手机横过来玩</p>
+        <p class="rotate-note">谱面是 1350×900 的横屏比例，竖着拿会被挤成一条。</p>
+        <button id="rotate-dismiss" class="ghost small" type="button">先不管，继续用竖屏</button>
+      </div>
+    </div>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

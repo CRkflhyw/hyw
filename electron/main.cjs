@@ -10,13 +10,66 @@
  * - Electron 默认 `autoplayPolicy = no-user-gesture-required`，所以不用先点一下才出声。
  * - `HYW_SMOKE=1` 时启动后把页面里的状态打出来就退出，用于在无人值守环境里验证打包结果。
  */
-const { app, BrowserWindow, Menu, protocol, net } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, protocol, net, screen } = require('electron');
 const { join, normalize } = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { existsSync, readdirSync } = require('node:fs');
+const { existsSync, readFileSync, readdirSync, writeFileSync } = require('node:fs');
 
 const DIST = join(__dirname, '..', 'dist');
 const ENTRY = 'app://hyw/index.html';
+
+// 自检跑在临时 userData 里：免得把测试用的窗口尺寸写进用户的配置
+if (process.env.HYW_SMOKE === '1') {
+  app.setPath('userData', join(app.getPath('temp'), `hyw-smoke-${process.pid}`));
+}
+
+/**
+ * 上次的窗口尺寸记在这儿（Electron 自己的 userData 目录，不是网页的 localStorage）——
+ * 这样下次开窗口直接就是那个尺寸，不会先按默认大小闪一下再改。
+ * 设置页里的「分辨率」就是改它。
+ */
+const DEFAULT_SIZE = { width: 1280, height: 720 };
+const MIN_SIZE = { width: 960, height: 540 };
+/** 设置页里给的几档，随便填的数也接受，但会夹到屏幕工作区里 */
+const PRESETS = [
+  { width: 1280, height: 720 },
+  { width: 1600, height: 900 },
+  { width: 1920, height: 1080 },
+];
+
+function stateFile() {
+  return join(app.getPath('userData'), 'window.json');
+}
+
+function loadWindowState() {
+  try {
+    const state = JSON.parse(readFileSync(stateFile(), 'utf8'));
+    if (Number.isFinite(state.width) && Number.isFinite(state.height)) return state;
+  } catch {
+    // 没存过或者存坏了，用默认尺寸
+  }
+  return {};
+}
+
+let saveTimer = null;
+
+function saveWindowState(win) {
+  clearTimeout(saveTimer);
+  // 拖动窗口边框会连着触发 resize，攒一下再写盘
+  saveTimer = setTimeout(() => {
+    if (win.isDestroyed()) return;
+    const [width, height] = win.getContentSize();
+    writeFileSync(
+      stateFile(),
+      JSON.stringify({ width, height, fullScreen: win.isFullScreen() }, null, 2),
+    );
+  }, 400);
+}
+
+function currentSizePayload(win) {
+  const [width, height] = win.getContentSize();
+  return { width, height, fullScreen: win.isFullScreen(), presets: PRESETS };
+}
 
 // 必须在 app ready 之前注册
 protocol.registerSchemesAsPrivileged([
@@ -36,19 +89,60 @@ function fileFor(requestUrl) {
 }
 
 async function main() {
+  const saved = loadWindowState();
+  const workArea = screen.getPrimaryDisplay().workAreaSize;
+  const clamp = (value, min, max) => Math.min(Math.max(Number(value) || min, min), max);
+  const width = clamp(saved.width ?? DEFAULT_SIZE.width, MIN_SIZE.width, workArea.width);
+  const height = clamp(saved.height ?? DEFAULT_SIZE.height, MIN_SIZE.height, workArea.height);
+
   const win = new BrowserWindow({
-    width: 1280,
-    height: 720,
+    width,
+    height,
+    minWidth: MIN_SIZE.width,
+    minHeight: MIN_SIZE.height,
+    // width/height 指的是画面区域（不含标题栏）——设置页里的「分辨率」就是它
+    useContentSize: true,
     backgroundColor: '#05070c',
     title: 'hyw',
     autoHideMenuBar: true,
     webPreferences: {
+      preload: join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
       backgroundThrottling: false,
     },
   });
   Menu.setApplicationMenu(null);
+  if (saved.fullScreen) win.setFullScreen(true);
+
+  // 设置页 ←→ 窗口：尺寸变化同步给页面，并把尺寸记到 userData 里，下次开窗就是这么大
+  const notifySize = () => {
+    if (win.isDestroyed()) return;
+    win.webContents.send('hyw:window-changed', currentSizePayload(win));
+    saveWindowState(win);
+  };
+  win.on('resize', notifySize);
+  win.on('enter-full-screen', notifySize);
+  win.on('leave-full-screen', notifySize);
+
+  ipcMain.handle('hyw:window-size', () => currentSizePayload(win));
+  ipcMain.handle('hyw:set-window-size', (_event, size) => {
+    const area = screen.getDisplayMatching(win.getBounds()).workArea;
+    const targetWidth = clamp(size?.width, MIN_SIZE.width, area.width);
+    const targetHeight = clamp(size?.height, MIN_SIZE.height, area.height);
+    if (win.isFullScreen()) win.setFullScreen(false);
+    // 先挪回屏幕内再改尺寸：窗口原本贴在右边时，从 1280 拉到 1920 会有一半顶出屏幕
+    const bounds = win.getBounds();
+    const x = Math.min(Math.max(bounds.x, area.x), Math.max(area.x, area.x + area.width - targetWidth));
+    const y = Math.min(Math.max(bounds.y, area.y), Math.max(area.y, area.y + area.height - targetHeight));
+    win.setPosition(x, y);
+    win.setContentSize(targetWidth, targetHeight);
+    return currentSizePayload(win);
+  });
+  ipcMain.handle('hyw:set-full-screen', (_event, on) => {
+    win.setFullScreen(Boolean(on));
+    return currentSizePayload(win);
+  });
 
   win.webContents.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown') return;
@@ -74,13 +168,17 @@ async function main() {
       new Promise((resolve) => {
         const deadline = Date.now() + 20000;
         const tick = () => {
-          if (window.hyw) {
+          // 桌面桥的初始化是异步的（要先问主进程），等它画完再看设置页那一块
+          const bridgeReady = !window.hywDesktop || (window.hyw && window.hyw.desktop());
+          if (window.hyw && bridgeReady) {
             const info = {
               ready: true,
               charts: window.hyw.library.map((l) => l.name),
               screen: window.hyw.screen(),
               // 桌面版应该自动开着整键盘输入，顺带在自检里确认一下
               fullKeyboard: window.hyw.input.fullKeyboard,
+              // 分辨率的设置块只有桌面版才有
+              windowBlockHidden: document.getElementById('setting-window').hidden,
             };
             resolve(info);
           } else if (Date.now() > deadline) {
@@ -91,6 +189,21 @@ async function main() {
       })
     `);
     console.log('SMOKE ' + JSON.stringify(state));
+
+    // 顺手验一下桌面桥：窗口尺寸读得到、也改得动（HYW_SMOKE_SIZE=1600x900 时顺便改一次）
+    const sizeBefore = await win.webContents.executeJavaScript(
+      'window.hywDesktop ? window.hywDesktop.windowSize() : null',
+    );
+    let sizeAfter = null;
+    const wanted = process.env.HYW_SMOKE_SIZE;
+    if (wanted && sizeBefore) {
+      const [w, h] = wanted.split('x').map(Number);
+      sizeAfter = await win.webContents.executeJavaScript(
+        `window.hywDesktop.setWindowSize(${w}, ${h})`,
+      );
+    }
+    console.log('SMOKE-WINDOW ' + JSON.stringify({ sizeBefore, sizeAfter }));
+
     app.exit(state.ready ? 0 : 2);
   }
 }
