@@ -158,10 +158,18 @@ jobs:
           npm ci
           npm run exe
 
-      - name: 看包里有哪些谱面（Algebra 不该在里面）
-        shell: cmd
-        continue-on-error: true
-        run: npx asar list dist-exe/win-unpacked/resources/app.asar | findstr /I ".pez"
+      # 第三方谱面绝不能进包：软提醒改成硬失败，结果打进注解（日志要登录，注解不用）
+      - name: 确认包里只有 Celd（Algebra 不该在里面）
+        shell: bash
+        run: |
+          FILES=$(npx asar list dist-exe/win-unpacked/resources/app.asar | grep -i '\.pez' || true)
+          echo "$FILES"
+          ONELINE=$(echo "$FILES" | tr '\n' ' ')
+          echo "::notice::exe 里的谱面：$ONELINE"
+          if echo "$FILES" | grep -qi algebra; then
+            echo "::error::包里混进了第三方的 Algebra.pez"
+            exit 1
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
@@ -213,14 +221,37 @@ jobs:
           node-version: 22
           cache: npm
 
+      # 打包失败时把真正的报错塞进注解（日志要登录才能看，注解不用），不然只能干瞪眼
       - name: 装依赖并打包成 AppImage
         run: |
           npm ci
-          npm run linux
+          set +e
+          npm run linux > "$RUNNER_TEMP/linux.log" 2>&1
+          status=$?
+          tail -30 "$RUNNER_TEMP/linux.log"
+          if [ $status -ne 0 ]; then
+            {
+              echo "AppImage 打包失败，退出码 $status"
+              grep -iE "error|not found|ENOENT|failed|cannot|unsupported" "$RUNNER_TEMP/linux.log" | tail -20
+              echo "---- 日志尾部 ----"
+              tail -30 "$RUNNER_TEMP/linux.log"
+            } | sed -e 's/%/%25/g' -e 's/\r//g' | awk '{printf "%s%%0A", $0}' | cut -c1-6000 > "$RUNNER_TEMP/anno.txt"
+            echo "::error::$(cat "$RUNNER_TEMP/anno.txt")"
+            exit $status
+          fi
 
-      - name: 看包里有哪些谱面（Algebra 不该在里面）
-        run: npx asar list dist-exe/linux-unpacked/resources/app.asar | grep -i '\.pez' || true
-
+      # 第三方谱面绝不能进包：软提醒改成硬失败，结果打进注解（日志要登录，注解不用）
+      - name: 确认包里只有 Celd（Algebra 不该在里面）
+        shell: bash
+        run: |
+          FILES=$(npx asar list dist-exe/linux-unpacked/resources/app.asar | grep -i '\.pez' || true)
+          echo "$FILES"
+          ONELINE=$(echo "$FILES" | tr '\n' ' ')
+          echo "::notice::AppImage 里的谱面：$ONELINE"
+          if echo "$FILES" | grep -qi algebra; then
+            echo "::error::包里混进了第三方的 Algebra.pez"
+            exit 1
+          fi
       # AppImage 在 CI 上没法双击验证，但可以用无头 X 跑一次自检：能打出 SMOKE 就说明打得开
       - name: 无头环境跑一次自检
         continue-on-error: true

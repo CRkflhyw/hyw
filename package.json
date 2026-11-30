@@ -65,7 +65,12 @@
       "category": "Game",
       "artifactName": "hyw-${version}-linux.${ext}",
       "synopsis": "Phigros 谱面预览与游玩",
-      "description": "导入 .pez 谱面包，让谱面自己跑一遍看效果，或者亲自上手打。"
+      "description": "导入 .pez 谱面包，让谱面自己跑一遍看效果，或者亲自上手打。",
+      "icon": "electron/icon.png"
     }
+  },
+  "description": "Phigros 谱面预览与游玩：导入 .pez 谱面包，让谱面自己跑一遍看效果，或者亲自上手打。",
+  "author": {
+    "name": "CRkflhyw"
   }
 }
