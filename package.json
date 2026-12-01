@@ -68,7 +68,13 @@
       "synopsis": "Phigros 谱面预览与游玩",
       "description": "导入 .pez 谱面包，让谱面自己跑一遍看效果，或者亲自上手打。",
       "icon": "electron/icon.png"
-    }
+    },
+    "extraResources": [
+      {
+        "from": "server",
+        "to": "server"
+      }
+    ]
   },
   "description": "Phigros 谱面预览与游玩：导入 .pez 谱面包，让谱面自己跑一遍看效果，或者亲自上手打。",
   "author": {

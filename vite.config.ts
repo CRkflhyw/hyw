@@ -1,4 +1,5 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
+import { startScoreServer } from './server/index.mjs';
 
 /*
  * 把 /api 转发到本机的成绩服务（默认 8090，可用 HYW_API 换）。
@@ -14,7 +15,44 @@ const apiProxy = {
   },
 };
 
+/**
+ * 起开发 / 预览服务器时，顺手把**本机成绩服务**也拉起来。
+ *
+ * 以前要另开一个终端跑 `npm run server` 才能注册账号，忘了开就是「注册失败」——
+ * 现在 `npm run dev` 一条命令全有；8090 上已经有服务在跑（比如手动起的）就跳过，
+ * 用 HYW_API 指向别处的服务器时也不起。
+ *
+ * 放在模块级：改 vite 配置会重启服务器，重启时复用同一个实例，不会越起越多。
+ */
+let scoreService: Awaited<ReturnType<typeof startScoreServer>> | null = null;
+
+function scoreServerPlugin(): Plugin {
+  const start = async (): Promise<void> => {
+    if (scoreService || process.env.HYW_API) return;
+    try {
+      scoreService = await startScoreServer({
+        port: Number(process.env.HYW_API_PORT ?? 8090),
+        host: '127.0.0.1',
+      });
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException | undefined)?.code;
+      if (code === 'EADDRINUSE') {
+        console.log('[hyw] 8090 上已经有成绩服务在跑，直接用那个');
+      } else {
+        console.warn('[hyw] 本机成绩服务没能起来（账号相关的功能会不可用）：', err);
+      }
+    }
+  };
+
+  return {
+    name: 'hyw-score-server',
+    configureServer: start,
+    configurePreviewServer: start,
+  };
+}
+
 export default defineConfig({
+  plugins: [scoreServerPlugin()],
   /*
    * 资源用相对路径引用。桌面版（Electron）通过自定义协议加载 index.html，
    * 绝对路径（/assets/...）在那里解析不到；相对路径在网页、Capacitor、Electron 里都成立。

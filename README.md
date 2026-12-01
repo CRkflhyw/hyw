@@ -83,7 +83,7 @@ npm run dev
 | `npm run check:judgment` | 判定层自检（合成一份 BPM 60 的谱面，断言各评级边界与计分公式） |
 | `npm run check:text` | 文字事件自检（显示时长、清除、打字机） |
 | `npm run check:server` | 成绩服务自检（注册 / 登录 / 上传比较 / 跨账号隔离 / 鉴权 / CORS） |
-| `npm run server` | 起账号 / 云成绩服务（默认 8090 端口，见「账号与云同步」） |
+| `npm run server` | 单独起成绩服务（开发服务器和桌面版都会自动起一个，一般不用手动跑） |
 | `npm run exe` | 打 Windows 单文件 exe（产物在 `dist-exe/`） |
 | `npm run linux` | 打 Linux AppImage（只能在 Linux 上打） |
 | `npm run mobile:sync` | 构建网页 + 同步到 Capacitor 原生工程 |
@@ -117,8 +117,11 @@ npm run dev
 
 ## 账号与云同步
 
-想让电脑、手机、网页的成绩互通，需要一个三端都能连上的服务器。仓库里自带了一个零依赖的
-成绩服务（`server/index.mjs`，只用 Node 标准库，数据存在一个 JSON 文件里）：
+**平常自己用不用配任何东西**：仓库里自带一个零依赖的成绩服务（`server/index.mjs`，只用 Node 标准库，
+数据存在一个 JSON 文件里），`npm run dev` / `npm run preview` 会把本机这个服务一起拉起来，
+桌面版（exe / AppImage）也自带一个（启动时在本机 8090 上起），设置里「服务器地址」留空就用它。
+
+**想让电脑 / 手机 / 网页三端成绩互通**，才需要在某一台机器上跑这个服务、并让三端都填那台地址：
 
 ```bash
 npm run server                       # 默认 http://0.0.0.0:8090，数据写 server/data.json

@@ -6,6 +6,8 @@
  * 偏移本来就和具体设备的音频路径有关，各设备分别校准更合理。
  */
 
+import { isDesktopApp } from './platform';
+
 const OFFSET_KEY = 'hyw.offset';
 const SETTINGS_KEY = 'hyw.settings';
 
@@ -23,10 +25,17 @@ export interface Settings {
  * 但打包后的 App 里页面是 `app://` / `capacitor://` 本地协议，没有同源后端可用，
  * 所以留一个可以手填的地址。
  */
+/** 桌面版自带的本机成绩服务端口（electron 主进程里起的那个） */
+const LOCAL_SCORE_PORT = 8090;
+
 export function defaultServerUrl(): string {
+  // 网页版：同源的 /api（开发和预览服务器会把它转发到本机成绩服务）
   if (location.protocol === 'http:' || location.protocol === 'https:') {
     return `${location.origin}/api`;
   }
+  // 桌面版：app 自己起了一个本机成绩服务，默认就用它（三端互通时再手填共享服务器）
+  if (isDesktopApp()) return `http://127.0.0.1:${LOCAL_SCORE_PORT}/api`;
+  // 手机版：本机没有服务，得填一台三端都连得到的
   return 'http://crkfl.ry.com/api';
 }
 

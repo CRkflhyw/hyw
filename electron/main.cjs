@@ -226,6 +226,39 @@ async function main() {
     }
   });
 
+  // 桌面版自带本机成绩服务：注册 / 登录 / 云成绩开箱就能用，不用另开终端跑 npm run server。
+  // 8090 被占（比如已经手动起了一个）就跳过。server 目录通过 extraResources 放在 asar 外面，能直接 import。
+  let scoreService = null;
+  let localServerNote = process.env.HYW_NO_LOCAL_SERVER === '1' ? 'disabled' : 'started';
+  if (process.env.HYW_NO_LOCAL_SERVER !== '1') {
+    const entry = app.isPackaged
+      ? join(process.resourcesPath, 'server', 'index.mjs')
+      : join(__dirname, '..', 'server', 'index.mjs');
+    try {
+      const { startScoreServer } = await import(pathToFileURL(entry).href);
+      scoreService = await startScoreServer({
+        port: Number(process.env.HYW_API_PORT ?? 8090),
+        host: '127.0.0.1',
+        db: join(app.getPath('userData'), 'scores.json'),
+        quiet: true,
+      });
+      console.log(`本机成绩服务：${scoreService.url}`);
+    } catch (err) {
+      const code = err && err.code;
+      if (code === 'EADDRINUSE') {
+        localServerNote = 'port-busy（用现成的那个）';
+        console.log('8090 上已经有成绩服务在跑，用现成的那个');
+      }
+      else {
+        localServerNote = `failed: ${err && err.message}`;
+        console.warn('成绩服务没能起来（账号功能可能不可用）：', err);
+      }
+    }
+  }
+  app.on('will-quit', () => {
+    if (scoreService) scoreService.close();
+  });
+
   if (!existsSync(join(DIST, 'index.html'))) {
     console.error(`dist/index.html 不存在（${DIST}）——先跑 npm run build`);
     app.exit(1);
@@ -289,6 +322,19 @@ async function main() {
       })()`);
     }
     console.log('SMOKE-CHARTS ' + JSON.stringify(charts));
+
+    // 本机成绩服务：起没起来、/api/health 通不通
+    let localServer = { note: localServerNote };
+    if (typeof scoreService !== 'undefined' && scoreService) {
+      try {
+        const res = await fetch(`${scoreService.url}/health`);
+        const body = await res.json();
+        localServer = { note: localServerNote, url: scoreService.url, status: res.status, ok: body.ok, users: body.users };
+      } catch (err) {
+        localServer = { note: localServerNote, url: scoreService.url, error: String(err) };
+      }
+    }
+    console.log('SMOKE-LOCAL-SERVER ' + JSON.stringify(localServer ?? { note: localServerNote }));
 
     app.exit(state.ready ? 0 : 2);
   }

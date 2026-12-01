@@ -26,6 +26,20 @@ export interface ScoreUploadResult {
 }
 
 /** 接口报错。`status` 是 HTTP 状态码，网络层失败时是 0。 */
+/**
+ * 本机地址（127.0.0.1 / localhost / 同源）连不上时，多半是成绩服务没在跑 ——
+ * 直接把这句提示带上，比让人对着 502 发呆强。（开发服务器和桌面版都会自动起一个，见 README）
+ */
+function localServerHint(base: string): string {
+  try {
+    const { hostname } = new URL(base);
+    const local = hostname === '127.0.0.1' || hostname === 'localhost' || hostname === location.hostname;
+    return local ? '（本机的成绩服务没在跑？`npm run dev` 会顺手起一个，也可以单独跑 `npm run server`）' : '';
+  } catch {
+    return '';
+  }
+}
+
 export class ApiError extends Error {
   readonly status: number;
 
@@ -76,7 +90,7 @@ export class AccountSession {
       });
     } catch (err) {
       const reason = err instanceof Error && err.name === 'TimeoutError' ? '连接超时' : '连不上服务器';
-      throw new ApiError(`${reason}（${this.baseUrl}）`, 0);
+      throw new ApiError(`${reason}（${this.baseUrl}）${localServerHint(this.baseUrl)}`, 0);
     }
 
     if (res.status === 204) return undefined as T;
@@ -95,7 +109,7 @@ export class AccountSession {
       const message =
         payload && typeof payload === 'object' && typeof (payload as { error?: unknown }).error === 'string'
           ? (payload as { error: string }).error
-          : `服务器返回 ${res.status}（${this.baseUrl}）`;
+          : `服务器返回 ${res.status}（${this.baseUrl}）${localServerHint(this.baseUrl)}`;
       // token 过期就当掉线处理，省得每个操作都再失败一次
       if (res.status === 401 && auth) this.store(null);
       throw new ApiError(message, res.status);
@@ -105,7 +119,8 @@ export class AccountSession {
       // 200 但不是 JSON：多半是打到了网页服务器（vite 的 SPA 兜底、或者域名没把 /api 转给成绩服务），
       // 说清楚比让上层拿到 null 再崩在别处强 —— 之前「注册不了账号」就是这么来的
       throw new ApiError(
-        `拿到的不是接口数据（${this.baseUrl}）—— 去「设置 → 服务器地址」确认它指向成绩服务，别指向网页`,
+        `拿到的不是接口数据（${this.baseUrl}）—— 去「设置 → 服务器地址」确认它指向成绩服务，别指向网页` +
+          localServerHint(this.baseUrl),
         res.status,
       );
     }
