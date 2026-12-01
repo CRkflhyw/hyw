@@ -1,51 +1,64 @@
 # hyw
 
-Phigros 谱面预览与游玩 —— 在浏览器里导入 `.pez` 谱面包，让谱面自己跑一遍看效果，或者亲自上手打。
+Phigros 谱面预览与游玩 —— 导入 `.pez` 谱面包，让谱面自己跑一遍看效果，或者亲自上手打。
 
-基于 Vite + TypeScript + Pixi.js，自带一套 RPE 谱面解析器和判定层。
+基于 Vite + TypeScript + Pixi.js，自带 RPE 谱面解析器、判定层和一个零依赖的成绩服务。
+电脑（Windows / Linux）、手机（Android / iOS）、浏览器上都能玩，成绩可以互相同步。
 
 ## 直接下载安装
 
 | 平台 | 下载 | 说明 |
 | --- | --- | --- |
-| Windows | [最新的 `hyw-*-win.exe`](https://github.com/CRkflhyw/hyw/releases/latest) | 单文件免安装，双击即玩（Electron 打包，108 MB） |
-| Linux | [Releases 里的 `hyw-*-linux.AppImage`](https://github.com/CRkflhyw/hyw/releases) | 免安装：`chmod +x` 之后直接运行（要 FUSE；没有就用 `--appimage-extract` 解压后跑 `squashfs-root/AppRun`） |
-| Android | [Releases 里的 `hyw-*.apk`](https://github.com/CRkflhyw/hyw/releases) | 手机开「允许安装未知来源」直接装 |
-| iPhone | 仓库根目录的 [`hyw-unsigned.ipa`](hyw-unsigned.ipa) | **未签名**，用 Sideloadly / AltStore 配自己的 Apple ID 重签后安装（免费 Apple ID 签名 7 天有效）；装了 TrollStore 的设备可以直接装 |
+| Windows | [最新的 `hyw-*-win.exe`](https://github.com/CRkflhyw/hyw/releases/latest) | 单文件免安装，双击即玩（约 108 MB） |
+| Linux | [Releases 里的 `hyw-*-linux.AppImage`](https://github.com/CRkflhyw/hyw/releases) | 免安装：`chmod +x` 之后直接运行（约 122 MB） |
+| Android | [Releases 里的 `hyw-*.apk`](https://github.com/CRkflhyw/hyw/releases) | 手机开「允许安装未知来源」直接装（约 6.7 MB） |
+| iPhone | 仓库根目录的 [`hyw-unsigned.ipa`](hyw-unsigned.ipa) | **未签名**，用 Sideloadly / AltStore 配自己的 Apple ID 重签后安装（免费 Apple ID 签名 7 天有效）；装了 TrollStore 的设备可以直接装（约 3.4 MB） |
 
-Release 的附件**不用登录 GitHub** 就能下载。注意**每个 Release 里的附件不一定四端都有**：
-只更新桌面端的版本用四段版本号（例如 `v3.0.1.1`），里面只有 exe 和 AppImage —— 手机端挑最近一个带
-`.apk` / `-unsigned.ipa` 的版本下即可。所有包里都只有 `Celd` 一张谱面
-（第三方的 `Algebra.pez` 既没进仓库也没进包）。每个版本改了什么记在 [CHANGELOG.md](CHANGELOG.md)，
-Release 页面上的说明也是从那里取的 —— 见下面的「[更新日志](#更新日志)」。想自己重新打，见「打包成 App」。
+Release 的附件**不用登录 GitHub** 就能下载。两点要注意：
+
+- **每个 Release 里的附件不一定四端都有**：只更新桌面端的版本用四段版本号（例如 `v3.0.1.1`），
+  里面只有 exe 和 AppImage；手机端挑最近一个带 `.apk` / `-unsigned.ipa` 的版本就行。
+- 所有包里都只有 `Celd` 一张谱面（第三方的 `Algebra.pez` 既没进仓库也没进包，CI 里还有一道硬检查守着）。
+
+每个版本改了什么记在 [CHANGELOG.md](CHANGELOG.md)，Release 页面上的说明就是从这里取的
+（见下面的「[更新日志](#更新日志)」）。想自己重新打，见「打包与发布」。
 
 ## 功能
 
-- **打歌界面照原版摆**：左上角分数 + 实时评级 + 准确率，正上方连击，命中时中间跳出判定文字，
-  左下角歌名、右下角难度，右上角一个暂停键。没有进度条和底部控件——打歌时画面上是干净的
-  （跳时间用键盘 <kbd>←</kbd> <kbd>→</kbd>）。左侧留白里的信息框还在，写着谱师、作曲、音符数、BPM、
-  偏移和本机最好成绩；歌名和难度已经在画面两角，信息框里就不重复了。
-- **结算页**：游玩模式打完一首，给出分数、评级、准确率、各判定数量和最大连击，并记下本机最好成绩
-  （谱面库里也会显示「最好 xxx · S」）。
-- **设置页**：判定偏移、延迟校准（跟着节拍**点四下**测出你的按键延迟）、演示模式开关、账号与服务器地址，
-  桌面版还多一块**窗口分辨率**（1280×720 / 1600×900 / 1920×1080 三档 + 全屏，选一次就记住）。
-  偏移、演示模式都从原来的打歌界面上挪进了这里，数值会记住。
-- **手机端锁横屏**：谱面画布是 1350×900 的横屏比例，所以打出来的 APK / IPA 只允许横屏
-  （两个方向都行，转 180° 画面会跟着转）；用手机浏览器打开网页版时竖屏会提示「把手机横过来玩」，
-  可以点掉。
-- **账号与云同步**：注册/登录后成绩存在自己搭的服务器上，**电脑、手机、网页三端填同一台服务器即互通**
-  （见下面的「账号与云同步」）。不登录也能玩，成绩只存本机。
-- **新手教程**：主菜单里的「新手教程」讲清楚四种音符怎么打、判定与计分的算法、界面上的控件，
-  以及给制谱者的几点说明；判定窗口这些数字直接从 `src/game/judgment.ts` 取，改参数教程会跟着变。
-- **演示模式**（原「观赏模式」，现在是设置里的开关）：只按谱面播放，不做判定，用来检查谱面写出来的观感。
-- **游玩模式**：带判定和计分，打完出结算。
-- 支持 RPE 扩展事件：判定线换成图片、染色、拉伸缩放，以及在判定线上显示文字。
-- 按谱面数据还原音符可见性（上隐 / 全隐）与假音符，和 RPE 的表现一致。
+**打歌**
+
+- 界面照原版摆：左上角分数 + 实时评级 + 准确率，正上方连击，命中时中间跳出判定文字，
+  左下角歌名、右下角难度，右上角一个暂停键。没有进度条和底部控件，打歌时画面是干净的
+  （跳时间用键盘 <kbd>←</kbd> <kbd>→</kbd>）。
+- **结算页**：游玩模式打完一首给分数、评级、准确率、各判定数量和最大连击，
+  并记下本机最好成绩（谱面库里也显示「最好 xxx · S」）。
+- **演示模式**（设置里的开关）：只按谱面播放、不判定、不结算，用来检查谱面写出来的观感。
+- 支持 RPE 扩展事件：判定线换成图片、染色、拉伸缩放，以及在判定线上显示文字；
+  按谱面数据还原音符可见性（上隐 / 全隐）与假音符。
+- 手机端锁横屏（谱面画布是 1350×900 的横屏比例）；用手机浏览器打开时竖屏会提示转屏，可以点掉。
+
+**设置**（主菜单和暂停浮层都能进）
+
+- 判定偏移：± 微调 / 直接填 / 归零，单位毫秒。
+- 延迟校准：跟着 120 BPM 的「滴」声**点四下**，算出你实际按下去比节拍晚多少，直接补进偏移。
+- 演示模式开关、账号入口、服务器地址；桌面版还多一块**窗口分辨率**
+  （1280×720 / 1600×900 / 1920×1080 三档 + 全屏，选一次就记住）。
+
+**账号与云同步**
+
+- 注册 / 登录后成绩存在自己搭的服务器上，**电脑、手机、网页填同一台服务器即互通**。
+- 不登录也能玩，成绩只存本机；服务器连不上时只有同步会失败，本地成绩不受影响。
+
+**制谱 / 排查**
+
+- 主菜单里的「新手教程」讲清四种音符、判定与计分；里面的数字直接从 `src/game/judgment.ts` 取，
+  改参数教程会跟着变。
 - 支持拖拽导入 `.pez`，也可以把谱面放进项目的 `charts/` 目录常驻谱面库。
+- 控制台里有一组调试接口（见「渲染约定」一节）。
 
 ## 环境要求
 
-Node.js `^20.19.0 || >=22.12.0`（下限由 Vite 8 决定）。
+Node.js `^20.19.0 || >=22.12.0`（下限由 Vite 8 决定）。成绩服务只需要 Node，没有额外依赖。
 
 ## 快速开始
 
@@ -64,26 +77,27 @@ npm run dev
 | `npm run build` | 类型检查通过后打包到 `dist/` |
 | `npm run preview` | 预览打包产物 |
 | `npm run check` | 只做类型检查（`tsc --noEmit`） |
-| `npm run check:judgment` | 运行判定层自检脚本 |
-| `npm run check:text` | 运行文字事件自检脚本（显示时长、清除、打字机） |
-| `npm run notes -- --tag v3.0.0` | 在终端预览某个版本的 Release 说明 |
+| `npm run check:judgment` | 判定层自检（合成一份 BPM 60 的谱面，断言各评级边界与计分公式） |
+| `npm run check:text` | 文字事件自检（显示时长、清除、打字机） |
+| `npm run check:server` | 成绩服务自检（注册 / 登录 / 上传比较 / 跨账号隔离 / 鉴权 / CORS） |
 | `npm run server` | 起账号 / 云成绩服务（默认 8090 端口，见「账号与云同步」） |
-| `npm run check:server` | 跑成绩服务的自检（注册 / 登录 / 上传 / 隔离 / 鉴权 / CORS） |
+| `npm run exe` | 打 Windows 单文件 exe（产物在 `dist-exe/`） |
+| `npm run linux` | 打 Linux AppImage（只能在 Linux 上打） |
+| `npm run mobile:sync` | 构建网页 + 同步到 Capacitor 原生工程 |
+| `npm run notes -- --tag v3.0.2` | 在终端预览某个版本的 Release 说明 |
 
 ## 操作
 
 - `空格`：开始 / 暂停
 - `D` `F` `J` `K`：也可以当点按用
 - **打包的 Windows 版**里**整个键盘的字母**都能当点按用（判定不看位置，所以哪个字母都行；
-  滑动音符按一下也算），那时 <kbd>R</kbd> 不再是从头重来（一整套字母都在点按时误触太致命），
+  滑动音符按一下也算）。那时 <kbd>R</kbd> 不再是从头重来（一整套字母都在点按时误触太致命），
   重来走暂停菜单。网页版和手机版还是 D F J K
 - `Esc`：暂停 / 继续（**不会**直接退出；回主菜单要点暂停菜单里的「返回主菜单」）
-- <kbd>←</kbd> <kbd>→</kbd>：暂停时前后跳 5 秒（打歌界面上没有进度条了，检查谱面用这个）
-- 暂停后可以继续、重来、进设置或返回主菜单；偏移和演示模式都在设置里
+- <kbd>←</kbd> <kbd>→</kbd>：暂停时前后跳 5 秒（打歌界面上没有进度条，检查谱面用这个）
+- 鼠标 / 手指：打歌画面上点按；界面上的按钮不会被当成音符输入
 
 ## 设置
-
-主菜单里的「设置」，以及暂停浮层里的「设置」都能进：
 
 | 项 | 说明 |
 | --- | --- |
@@ -92,7 +106,7 @@ npm run dev
 | 演示模式 | 进谱面只播放、不判定、不结算 |
 | 账号与云同步 | 登录 / 注册、同步按钮、清空本机成绩 |
 | 窗口分辨率 | 只在打包的桌面版里出现：三档尺寸 + 全屏，选一次就记住（画面区域，不含标题栏） |
-| 服务器地址 | 留空用当前站点的 `/api`；打包出来的 App 要手填（见下） |
+| 服务器地址 | 留空用当前站点的 `/api`；打包出来的 App 要手填 |
 
 偏移和服务器地址存在浏览器里（`localStorage`）。偏移和具体设备的音频路径有关，
 所以**每台设备各校准一次**更合理，不会跟着账号走。
@@ -107,17 +121,18 @@ npm run server                       # 默认 http://0.0.0.0:8090，数据写 se
 npm run server -- --port 9000        # 换端口；也可以用 HYW_PORT / HYW_DB 环境变量
 ```
 
-然后在**三端**的「设置 → 服务器地址」里填同一个地址（填主机就行，`/api` 会自动补上），例如
+然后在**每个设备**的「设置 → 服务器地址」里填同一个地址（填主机就行，`/api` 会自动补上），例如
 `http://192.168.1.15:8090`。填完点「保存」，状态行会显示连上的服务版本和账号数。
 
 - 网页版和服务器跑在同一台机器时，服务器地址**留空**即可（自动用当前站点的 `/api`）。
   用 `npm run dev` 起网页并给别的设备玩的话，vite 不会转发 `/api`，得手填服务器地址。
-- 打包出来的 exe / APK / IPA 里没有同源后端，一定要手填，否则只能当单机用。
-- 服务器得让三端都能连上：局域网直接用内网地址；异地要么走 VPN（见「从别的设备打开」），
+- 打包出来的 exe / AppImage / APK / IPA 里没有同源后端，一定要手填，否则只能当单机用。
+- 服务器得让各设备都能连上：局域网直接用内网地址；异地要么走 VPN（见「从别的设备打开」），
   要么放公网。**注意这个服务没有 HTTPS**，放公网的话套一层反代加密，别让密码裸奔。
 - 成绩按「分数 → 准确率 → 最大连击」比大小：同步时先把云端更好的拉下来，再把本机更好的推上去。
   用户名 2~20 个字符（中文、字母、数字、下划线、短横线），密码至少 6 位。
 - 登录状态（token）只存在本机；服务器连不上时同步会失败并提示，**本机成绩不受影响**。
+- 目前只有「账号 + 成绩」这一层：没有排行榜、玩家等级、头像，账号之间互相看不见对方的成绩。
 
 ## 导入谱面
 
@@ -140,18 +155,22 @@ src/
   net/       账号与云成绩的接口客户端
   render/    Pixi.js 谱面渲染
   audio/     基于 Web Audio 的歌曲时钟
-  ui/        谱面库、设置与界面切换
+  ui/        谱面库、设置、账号与界面切换
 server/      账号 / 云成绩服务（零依赖，数据存 server/data.json）
-tools/       判定层、文字事件、成绩服务的自检脚本
+electron/    Electron 主进程、preload 桥、桌面版图标
+tools/       自检脚本（判定 / 文字 / 成绩服务）、打包与注入脚本
 ```
 
 判定参数全部集中在 `src/game/judgment.ts`，每一条都注明了假设，想调手感改这一个文件就可以。
-改完记得跑 `npm run check:judgment`——它会合成一份 BPM 60 的谱面，断言各评级边界、
-Drag / Flick / 长按的行为以及计分公式。
+改完记得跑 `npm run check:judgment`。
 
-判定线的长度和粗细由 `src/chart/textures.ts` 的 `DEFAULT_LINE_UNITS` 决定（谱面包里没有
-`line.png`，用的是兜底值），粘贴面的扩展 `scaleX`/`scaleY` 是**直接倍数**：1 = 贴图自然大小，
-负数是绕 anchor 镜像。
+`tools/` 里除了三个自检脚本，还有几支「构建期注入」的：
+
+- `build-exe.mjs`：打桌面包，构建期间把第三方谱面临时挪出 `charts/`
+- `make-icon.mjs`：生成 `electron/icon.png`（AppImage 必须有图标）
+- `patch-android-signing.mjs`：给生成的 Android 工程注入签名配置与版本号
+- `patch-mobile-orientation.mjs`：给生成的 Android / iOS 工程锁横屏
+- `release-notes.mjs`：从 `CHANGELOG.md` 生成 Release 说明
 
 ## 渲染约定（和 RPE 对齐的几处）
 
@@ -169,6 +188,8 @@ Drag / Flick / 长按的行为以及计分公式。
 - **音符外观**照 PhiEdit 自带的音符贴图还原：尺寸 200×30 RPE 单位（拖曳 18），配色是饱和的
   青 `#0AC3FF` / 黄 `#F0ED69` / 粉 `#FE4365`（长按浅青 `#99E6FC`）。点按和拖曳是「白色外框 + 中间色带」，
   滑动多一个白色尖角；长按条的身体是**靠头端实、远端虚的透明度渐变**，不是一块均匀的半透明板。
+- **判定线的长度和粗细**由 `src/chart/textures.ts` 的 `DEFAULT_LINE_UNITS` 决定（谱面包里没有
+  `line.png`，用的是兜底值），贴图按「1 像素 = 1 个坐标单位」换算。
 - 带文字事件的判定线**只画文字**，不画自己的贴图。
 
 排查谱面时可以打开控制台用这几个调试接口：
@@ -177,6 +198,8 @@ Drag / Flick / 长按的行为以及计分公式。
 hyw.showAllNotes(true)        // 把故意隐藏的音符（visibleTime<0、alpha=0）也画出来
 hyw.renderAt(70).noteSkips    // 当前帧音符没画出来的原因分类：alpha / resolved / notYetVisible / fake / past / culled
 hyw.lineInfo(0)               // 第 0 条判定线当前的 scaleX/scaleY、alpha、屏幕尺寸、贴图名
+hyw.info()                    // 当前谱面/播放状态；lastExitReason 记着上一次为什么离开游玩画面
+hyw.desktop()                 // 桌面版的窗口尺寸状态（网页版里是 null）
 ```
 
 ## 从别的设备打开
@@ -196,72 +219,62 @@ hyw.lineInfo(0)               // 第 0 条判定线当前的 scaleX/scaleY、alp
   所以用 SSH 反向隧道（`localhost.run`），它给的域名每次启动都会变，别写死。
 - ⚠️ 开发服务器**没有鉴权**，同网段的人可以读项目文件；打包产物只有 `dist/` 里的东西，相对安全。
 - ⚠️ 对外分享前先把 `charts/` 里**第三方谱面**（例如测试用的 `Algebra.pez`）挪走再 `npm run build`，
-  否则对方能直接下载到别人的谱。
+  否则对方能直接下载到别人的谱（`npm run exe` / `npm run linux` 会自动帮你挪）。
 
-## 打包成 App（Windows / APK / IPA）
+## 打包与发布
 
-桌面版用 **Electron**，手机版用 **Capacitor**，都在 **GitHub Actions** 上构建（Windows 上做不了 IPA，
-苹果的工具链只在 macOS；推一个 `v*` 标签就三个包一起出）。
+桌面版用 **Electron**，手机版用 **Capacitor**，全都在 **GitHub Actions** 上构建
+（Windows 上做不了 IPA，苹果的工具链只在 macOS）。
 
-**Windows 单文件 exe / Linux AppImage**：
+### 本地打包
 
 ```bash
-npm run exe        # Windows：构建 + 打包，产物在 dist-exe/hyw-win-portable.exe（约 108 MB）
-npm run linux      # Linux：产物是 dist-exe/hyw-<版本>-linux.AppImage（只能在 Linux 上打）
+npm run exe        # Windows：dist-exe/hyw-win-portable.exe（约 108 MB）
+npm run linux      # Linux：dist-exe/hyw-<版本>-linux.AppImage（只能在 Linux 上打）
+
+npm run mobile:sync                                # 构建网页 + 同步到原生工程
+npx cap add android                                # 第一次要先生成原生工程
+node tools/patch-mobile-orientation.mjs android     # 锁横屏（和 CI 一样，生成后注入）
+cd android && ./gradlew assembleDebug               # 产物在 app/build/outputs/apk/debug/
 ```
 
-想快速试跑（不打包，直接开窗口）：`npx electron .`；加 `HYW_SMOKE=1` 会在启动后把页面状态打印出来再退出，
-用来在没有界面的环境里验证包能不能跑（CI 里就是这么验的，Linux 那条还会用 xvfb 跑一遍）；
-再加 `HYW_SMOKE_SIZE=1600x900` 会顺手把窗口改成那个尺寸，用来验桌面端的窗口桥。
+iOS 同理：`npx cap add ios` 之后跑 `node tools/patch-mobile-orientation.mjs ios`。
+`android/` 和 `ios/` 是 `cap add` 生成的，没进仓库（CI 每次自己生成）。
 
 桌面版有两个坑已经处理掉了：① 页面用自定义协议 `app://` 加载，因为 `file://` 下 Chromium 会因 CORS
-拒绝加载 ES module（白屏）；② 构建脚本 `tools/build-exe.mjs` 会在构建**期间**把 `charts/Algebra.pez`
-临时挪走，保证 exe 里只有 `Celd`。
+拒绝加载 ES module（白屏）；② 打包脚本在构建**期间**把 `charts/Algebra.pez` 临时挪走，保证包里只有 `Celd`。
 
-**手机包**：到 Actions 页面点「打包 App → Run workflow」，或者推 `v*` 标签。跑完在那次 run 的页面底部
-**Artifacts** 里下载（推标签时也会自动挂到 Releases，不用登录就能下）：
+想快速试跑（不打包，直接开窗口）：`npx electron .`；`HYW_SMOKE=1` 会在启动后把页面状态打印出来再退出，
+用来在没有界面的环境里验证包能不能跑（CI 里就是这么验的，Linux 那条还会用 xvfb 跑一遍）；
+再加 `HYW_SMOKE_SIZE=1600x900` 会顺手把窗口改到那个尺寸，用来验桌面端的窗口桥。
 
-- `hyw-android-apk` → `app-debug.apk`，debug 签名，手机开「允许安装未知来源」就能直接装
-- `hyw-ios-ipa` → **未签名**的 ipa。iOS 必须签名才能装，用 AltStore / Sideloadly 这类工具
-  （免费 Apple ID 就行，签名 7 天有效）重签后再装；不能直接拖进 Finder
+### CI 里有哪些任务
+
+推 `v*` 标签或手动触发「打包 App」会跑五个任务：`gate`（判断这次出哪些包）+ Android + iOS +
+Windows + Linux。跑完在那次 run 的页面底部 **Artifacts** 里能下载（要登录），
+推标签时也会自动挂到 Releases（不用登录）。
+
+- `hyw-android-apk` → `app-debug.apk`，debug 签名
+- `hyw-ios-ipa` → **未签名**的 ipa，用 AltStore / Sideloadly 重签后安装；不能直接拖进 Finder
 - `hyw-windows-exe` → 单文件免安装 exe
+- `hyw-linux-appimage` → AppImage
 
-**推 `v*` 标签时还会自动发 Release**：三个包分别以 `hyw-<标签名>.apk`、`hyw-<标签名>-unsigned.ipa`、
-`hyw-<标签名>-win.exe` 的名字挂到 [Releases](https://github.com/CRkflhyw/hyw/releases) 上。
-Artifacts 要登录 GitHub 才能下载，Release 里的附件谁都能直接下 —— 分享的时候给这个链接就行，
-手机上点开就能装。（`workflow_dispatch` 手动触发的构建没有 tag，不会发 Release，只在 Artifacts 里。）
+两个桌面任务里有一道硬检查：把打进包的 `.pez` 列进 GitHub 注解，发现 `Algebra` 就报错退出 ——
+这条注解**不用登录**就能看，是「包里只有 Celd」的核对入口。
 
-**Release 的说明是自动填的**：三个 job 都会调 `tools/release-notes.mjs`，它从 `CHANGELOG.md` 取
-当前标签那一节，拼成「这个版本装哪个 + 这一版改了什么」。所以想改某个版本的介绍，改 `CHANGELOG.md`
-（标题保持 `## vX.Y.Z — 日期` 的格式）再重推标签，别直接去 Release 页面上写 ——
-重复推同一个标签时，这一步会顺便把已存在的 Release 的说明也更新掉（附件同样覆盖）。
+### 版本号与 Release
 
-**四段版本号 = 只出桌面端**：`v3.0.1.1` 这种（多一段的）标签表示这次只更新桌面端
-（Windows 的 exe + Linux 的 AppImage），workflow 开头的 `gate` job 会认出它、让 Android / iOS 两条
-直接跳过，Release 正文里也只写这两种。想四端一起出就用三段版本号（`v3.0.1` 这种）。
+**推 `v*` 标签会自动发 Release**，附件名是 `hyw-<标签>-win.exe`、`-linux.AppImage`、`.apk`、
+`-unsigned.ipa`。`workflow_dispatch` 手动触发的构建没有 tag，只在 Artifacts 里。
 
-**包里有什么**：`webDir` 是 `dist/`，也就是构建时 `charts/` 目录里的谱面。仓库里只提交了
-`Celd.pez`，`Algebra.pez` 是第三方谱面、已被 `.gitignore` 排除 —— 所以从仓库构建出来的包里
-**只有 Celd，没有 Algebra**（当前产物：APK 6.7 MB、IPA 3.4 MB、exe 108 MB；真混进 18 MB 的
-Algebra 不可能这么小）。
+- **三段版本号（`v3.0.2`）= 四端都出**。
+- **四段版本号（`v3.0.1.1`）= 只出桌面端**（exe + AppImage）：`gate` 任务会认出它，
+  让 Android / iOS 直接跳过，Release 正文里也只写这两种。
 
-打包出来的 App **不带成绩服务**，要自己在「设置 → 服务器地址」里填服务器地址才能用账号同步
-（见「[账号与云同步](#账号与云同步)」）；不填也能玩，只是成绩存在本机。
-
-**想在自己机器上打 APK**（需要 JDK 17+ 和 Android SDK）：
-
-```bash
-npm run mobile:sync                       # 构建网页 + 同步到原生工程
-npx cap add android                       # 第一次要先生成原生工程
-node tools/patch-mobile-orientation.mjs android   # 锁横屏（和 CI 一样，生成后注入）
-cd android && ./gradlew assembleDebug     # 产物在 app/build/outputs/apk/debug/
-```
-
-iOS 那边同理：`npx cap add ios` 之后跑 `node tools/patch-mobile-orientation.mjs ios`
-（会把 Info.plist 改成只允许横屏）。
-
-`android/` 和 `ios/` 是 `cap add` 生成的，没进仓库（CI 每次自己生成）。
-打包前记得确认 `charts/` 里没有不想公开的谱面 —— 本地构建不会像 CI 那样自动排除它们。
+**Release 的说明是自动填的**：每个任务都会调 `tools/release-notes.mjs`，它从 `CHANGELOG.md`
+取当前标签那一节，拼成「这个版本装哪个 + 这一版改了什么」。所以想改某个版本的介绍，改
+`CHANGELOG.md`（标题保持 `## vX.Y.Z — 日期` 的格式）再重推标签，别直接去 Release 页面上写 ——
+重复推同一个标签时会顺便把已存在的 Release 的说明也更新掉（附件同样覆盖）。
 
 ### 签名
 
@@ -277,38 +290,41 @@ iOS 那边同理：`npx cap add ios` 之后跑 `node tools/patch-mobile-orientat
 而是由 `tools/patch-android-signing.mjs` 在 `cap add android` 之后注入，参数全部从环境变量读；
 同一个脚本还把 `versionCode` 绑到 CI 的 run number 上，保证版本号每次都往上加。
 
-**iOS** 的签名必须用**自己的 Apple 账号**（证书要联网向苹果申请、还要绑定设备），所以这一步替不了，
-两条路：
+**iOS** 的签名必须用自己的 Apple 账号（证书要联网向苹果申请、还要绑定设备），CI 里替不了。
+两条路：用 Sideloadly / AltStore 配自己的 Apple ID 重签（免费，7 天有效），
+或者买付费开发者账号后在 CI 里全自动签名。
 
-- **免费 Apple ID**：用 [Sideloadly](https://sideloadly.io/) 或 AltStore，把 CI 出的**未签名 ipa**
-  拖进去，登录自己的 Apple ID，它会自动申请证书并安装到手机上（签名 7 天有效，过期重装一次）
-- **付费开发者账号**（99 美元/年）：可以在 CI 里全自动签名 —— 把证书(.p12)、描述文件、
-  App Store Connect API key 放进 Secrets，再用 `xcodebuild -exportArchive` 导出
+打包出来的 App **不带成绩服务**，要在「设置 → 服务器地址」里填服务器地址才能用账号同步
+（见「[账号与云同步](#账号与云同步)」）；不填也能玩，只是成绩存在本机。
 
-装了 TrollStore（只支持部分 iOS 版本）的设备可以直接装未签名的 ipa，不需要任何账号。
+## 已知情况
+
+- **iPhone 的包依赖 GitHub 的 macOS 运行器**。它偶尔会排不上号（注解里写
+  `The job was not acquired by Runner of type hosted`），那一版就会缺 IPA —— 挑最近一个带
+  `-unsigned.ipa` 的版本下，或者等下一次构建。别的平台不受影响。
+- **Android 目前的 APK 是 debug 签名**：每次 CI 的调试密钥都不一样，覆盖安装前要先卸载旧版。
+  配上那 4 个 Secrets 之后会自动变成固定签名的 release 版。
+- **账号系统只有账号 + 成绩**：没有排行榜、玩家等级、头像，也看不到别人的成绩；
+  服务器是自带的、没有 HTTPS，公网部署要自己套反代。
+- **成绩是「信客户端」的**：服务端只做格式校验和比大小，适合自己和朋友玩，不适合公开排名。
 
 ## 更新日志
 
 **版本号跟着打包产物走**：网页部分（`npm run dev` / `npm run preview`）永远是仓库里最新的一份，
-不单独发版本；只有打出来的 APK / IPA / exe 才对应一个版本号。每个版本改了什么记在
-[CHANGELOG.md](CHANGELOG.md)，Release 页面上的说明就是从这里取的（见上面「Release 的说明是自动填的」）。
+不单独发版本；只有打出来的包才对应一个版本号。每个版本改了什么记在 [CHANGELOG.md](CHANGELOG.md)，
+Release 页面上的说明就是从这里取的。
 
 | 版本 | 日期 | 这一版做了什么 |
 | --- | --- | --- |
-| [v3.0.1.1](https://github.com/CRkflhyw/hyw/releases/tag/v3.0.1.1) | 2026-11-30 | 修演示模式与「继续游玩」不一致、封死打歌误触退主菜单的路；新增 Linux 版 |
+| [v3.0.READ](https://github.com/CRkflhyw/hyw/releases/tag/v3.0.READ) | 2026-12-01 | 只是文档：README 按现在的样子整体重写 |
 | [v3.0.2](https://github.com/CRkflhyw/hyw/releases/tag/v3.0.2) | 2026-12-01 | 手机端锁横屏；桌面版设置里能改窗口分辨率 |
+| [v3.0.1.1](https://github.com/CRkflhyw/hyw/releases/tag/v3.0.1.1) | 2026-11-30 | 只更新桌面端：修演示模式与「继续游玩」不一致、Esc 不再误退；新增 Linux 版 |
+| [v3.0.1](https://github.com/CRkflhyw/hyw/releases/tag/v3.0.1) | 2026-11-30 | 例行打版 |
 | [v3.0.0.1](https://github.com/CRkflhyw/hyw/releases/tag/v3.0.0.1) | 2026-11-29 | 只更新 Windows 版：整个键盘的字母都能当点按用 |
 | [v3.0.0](https://github.com/CRkflhyw/hyw/releases/tag/v3.0.0) | 2026-11-29 | 打歌界面照原版重做、新增设置页与结算页、账号与三端云同步 |
 | [v0.2.4](https://github.com/CRkflhyw/hyw/releases/tag/v0.2.4) | 2026-11-29 | 新增 Windows 单文件 exe；未签名的 ipa 放进仓库 |
-| [v0.2.3](https://github.com/CRkflhyw/hyw/releases/tag/v0.2.3) | 2026-11-29 | 修 iOS 上传 Release 失败（`gh` 推断不出仓库名） |
-| [v0.2.2](https://github.com/CRkflhyw/hyw/releases/tag/v0.2.2) | 2026-11-29 | 未签名的 ipa 也挂进 Release |
-| [v0.2.1](https://github.com/CRkflhyw/hyw/releases/tag/v0.2.1) | 2026-11-29 | 推 `v*` 标签后自动发 Release |
-| v0.2.0 | 2026-11-29 | 支持 Android release 签名 |
-| v0.1.1 | 2026-11-28 | iOS 打包加自诊断，兼容没有 workspace 的工程 |
-| v0.1.0 | 2026-11-28 | 第一次出安装包：APK + 未签名 IPA |
 
-前三个版本（v0.1.0 / v0.1.1 / v0.2.0）只打进 Actions 的 Artifacts，没有发过 Release，所以上面没给链接。
-打版本号之前的网页阶段（谱面解析与渲染、判定层、新手教程等）也都写在 [CHANGELOG.md](CHANGELOG.md) 里。
+更早的（v0.2.3 及以前、以及还没打版本号的网页阶段）都在 [CHANGELOG.md](CHANGELOG.md) 里。
 
 ## 许可证
 
