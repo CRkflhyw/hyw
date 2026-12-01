@@ -81,21 +81,33 @@ export class AccountSession {
 
     if (res.status === 204) return undefined as T;
 
+    const text = await res.text();
     let payload: unknown = null;
-    try {
-      payload = await res.json();
-    } catch {
-      payload = null;
+    if (text.trim() !== '') {
+      try {
+        payload = JSON.parse(text);
+      } catch {
+        payload = null;
+      }
     }
 
     if (!res.ok) {
       const message =
         payload && typeof payload === 'object' && typeof (payload as { error?: unknown }).error === 'string'
           ? (payload as { error: string }).error
-          : `服务器返回 ${res.status}`;
+          : `服务器返回 ${res.status}（${this.baseUrl}）`;
       // token 过期就当掉线处理，省得每个操作都再失败一次
       if (res.status === 401 && auth) this.store(null);
       throw new ApiError(message, res.status);
+    }
+
+    if (payload === null) {
+      // 200 但不是 JSON：多半是打到了网页服务器（vite 的 SPA 兜底、或者域名没把 /api 转给成绩服务），
+      // 说清楚比让上层拿到 null 再崩在别处强 —— 之前「注册不了账号」就是这么来的
+      throw new ApiError(
+        `拿到的不是接口数据（${this.baseUrl}）—— 去「设置 → 服务器地址」确认它指向成绩服务，别指向网页`,
+        res.status,
+      );
     }
 
     return payload as T;

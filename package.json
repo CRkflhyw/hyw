@@ -53,7 +53,8 @@
     "win": {
       "target": [
         "portable"
-      ]
+      ],
+      "icon": "electron/icon.png"
     },
     "portable": {
       "artifactName": "hyw-win-portable.exe"

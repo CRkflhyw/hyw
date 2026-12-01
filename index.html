@@ -21,7 +21,7 @@
         <nav class="menu">
           <button id="go-import" class="menu-item primary" type="button">
             <span class="menu-label">导入谱面</span>
-            <span class="menu-note">选择 .pez 谱面包</span>
+            <span class="menu-note">拖进来或选文件，会存进谱面库</span>
           </button>
           <button id="go-tutorial" class="menu-item" type="button">
             <span class="menu-label">新手教程</span>
@@ -63,6 +63,36 @@
             <span class="dim">把 .pez 放进项目的 charts/ 目录就会出现在这里</span>
           </div>
           <div id="chart-list" class="chart-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- —————————————— 谱面详情（点谱面库里的谱面进来） —————————————— -->
+    <section id="screen-chart" class="screen">
+      <div class="chart-detail">
+        <header class="screen-head">
+          <button id="chart-back" class="ghost" type="button">← 返回</button>
+          <h2>谱面</h2>
+        </header>
+
+        <div class="chart-detail-body">
+          <div class="chart-cover">
+            <img id="chart-cover-img" alt="曲绘" hidden />
+            <div id="chart-cover-empty" class="chart-cover-empty">正在读取曲绘…</div>
+          </div>
+
+          <div class="chart-detail-info">
+            <h3 id="chart-name">—</h3>
+            <p id="chart-sub" class="chart-detail-sub"></p>
+            <dl id="chart-facts" class="chart-facts"></dl>
+            <p id="chart-best" class="chart-detail-best"></p>
+
+            <div class="chart-detail-actions">
+              <button id="chart-start" class="button-like" type="button" disabled>开始</button>
+              <button id="chart-delete" class="ghost small" type="button" hidden>删除这张</button>
+            </div>
+            <p id="chart-detail-status" class="setting-note"></p>
+          </div>
         </div>
       </div>
     </section>
@@ -128,6 +158,8 @@
               <li><b>结算</b>：游玩模式打完一首会出结算页，写着分数、评级、准确率、各判定数量和最大连击。</li>
               <li><b>演示模式</b>（在设置里）：打开后进谱面只播放、不判定，用来检查谱面写出来的观感。</li>
               <li><b>偏移</b>：觉得音符总是早到或晚到，去设置里微调，或者用「点四下」校准一次；数值会记住。</li>
+              <li><b>谱面库</b>：拖进来的谱面会保存下来（桌面版存进谱面文件夹，网页版存在浏览器里）；
+                点一张谱面先出详情页（曲绘、信息、本机最好），点「开始」才进游戏。</li>
               <li><b>账号</b>：登录后成绩存在服务器上，电脑、手机、网页三端成绩互通（服务器地址也在设置里）。</li>
             </ul>
           </section>
@@ -135,7 +167,7 @@
           <section class="tut-block">
             <h3>给制谱者的提示</h3>
             <ul class="tut-list">
-              <li>把 <code>.pez</code> 放进项目的 <code>charts/</code> 目录，刷新页面就会出现在谱面库里。</li>
+              <li>把 <code>.pez</code> 放进项目的 <code>charts/</code> 目录，刷新页面就会出现在谱面库里；直接拖进页面则会存进「已导入」那份（位置在设置里写着）。</li>
               <li>判定线贴图、染色、扩展 <code>scaleX/scaleY</code> 拉伸、判定线上的文字都按 RPE 的规则还原；贴图是「1 像素 = 1 个坐标单位」。</li>
               <li>缩放按轴生效：<code>scaleX</code> 是长度、<code>scaleY</code> 是厚度。</li>
               <li>谱面用 <code>visibleTime</code> 为负或音符 <code>alpha=0</code> 藏起来的音符（上隐 / 全隐玩法）默认按游戏的表现不画出来；想核对它们的位置，可以在控制台执行 <code>hyw.showAllNotes(true)</code>。</li>
@@ -280,6 +312,14 @@
           </p>
           <div id="window-presets" class="preset-row"></div>
           <p id="window-size-note" class="setting-note"></p>
+        </section>
+
+        <section class="setting-block">
+          <h3>谱面库</h3>
+          <p class="setting-note" id="charts-note"></p>
+          <div class="setting-actions">
+            <button id="charts-reveal" class="ghost small" type="button" hidden>打开谱面文件夹</button>
+          </div>
         </section>
 
         <section class="setting-block">

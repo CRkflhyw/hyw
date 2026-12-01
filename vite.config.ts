@@ -1,5 +1,19 @@
 import { defineConfig } from 'vite';
 
+/*
+ * 把 /api 转发到本机的成绩服务（默认 8090，可用 HYW_API 换）。
+ *
+ * 网页版「服务器地址」留空时用的就是同源的 /api。没有这条代理时 vite 会拿 SPA 兜底
+ * 返回 index.html（200 + text/html），客户端一解析就炸 —— 表现就是「注册不了账号」。
+ * 开代理之后，本机起的网页版（含局域网 / 隧道 / 域名访问）留空地址也能直接用。
+ */
+const apiProxy = {
+  '/api': {
+    target: process.env.HYW_API ?? 'http://127.0.0.1:8090',
+    changeOrigin: true,
+  },
+};
+
 export default defineConfig({
   /*
    * 资源用相对路径引用。桌面版（Electron）通过自定义协议加载 index.html，
@@ -16,6 +30,7 @@ export default defineConfig({
     port: 4173,
     strictPort: true,
     allowedHosts: ['crkfl.ry.com', '.ry.com', '.lhr.life', '.trycloudflare.com'],
+    proxy: apiProxy,
   },
 
   server: {
@@ -54,6 +69,9 @@ export default defineConfig({
       'sh.harmoon.cn',
       '.harmoon.cn',
     ],
+
+    // 成绩服务的同源入口（见文件开头 apiProxy 的说明）
+    proxy: apiProxy,
 
     /*
      * 如果穿透后页面上 HMR（热更新）连不上、控制台报 websocket 错误，

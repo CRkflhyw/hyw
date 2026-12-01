@@ -23,7 +23,8 @@ import { ChartRenderer } from './render/renderer';
 import { chartLibrary } from './ui/chartLibrary';
 import { isDesktopApp } from './ui/platform';
 import { apiBase, defaultServerUrl, saveSettings, settings } from './ui/settings';
-import { desktopWindow, type WindowSizeState } from './ui/windowSize';
+import { chartStorageHint, listSavedCharts, normalizeName, removeSavedChart, saveChart } from './ui/chartStore';
+import { desktopCharts, desktopWindow, type WindowSizeState } from './ui/desktop';
 import './style.css';
 
 const $ = <T extends HTMLElement>(id: string): T => {
@@ -66,7 +67,7 @@ let playMode = true;
 function applyPlayMode(): void {
   playMode = !settings.demoMode;
 }
-type Screen = 'home' | 'import' | 'tutorial' | 'play' | 'settings' | 'account' | 'result';
+type Screen = 'home' | 'import' | 'chart' | 'tutorial' | 'play' | 'settings' | 'account' | 'result';
 let screen: Screen = 'home';
 /** 设置/账号是从哪个画面进去的，返回时回到那儿 */
 let settingsReturn: Screen = 'home';
@@ -231,42 +232,128 @@ function bestForSource(sourceName: string): ScoreRecord | null {
   );
 }
 
+/** 谱面库里的一项：仓库自带的（构建期扫描 charts/）+ 导入后保存下来的 */
+interface LibraryEntry {
+  name: string;
+  url: string;
+  /** 是导入保存下来的，可以在详情页里删掉 */
+  saved?: boolean;
+}
+
+let library: LibraryEntry[] = chartLibrary.map((entry) => ({ name: entry.name, url: entry.url }));
+
+/** 重新读一遍「导入保存的谱面」，和仓库自带的一起组成谱面库 */
+async function refreshLibrary(): Promise<void> {
+  try {
+    const saved = await listSavedCharts();
+    library = [
+      ...chartLibrary.map((entry) => ({ name: entry.name, url: entry.url })),
+      ...saved.map((entry) => ({ name: entry.name, url: entry.url, saved: true })),
+    ];
+  } catch (err) {
+    console.warn('[hyw] 读取已保存的谱面失败：', err);
+  }
+  renderChartList();
+}
+
 function renderChartList(): void {
   const list = $('chart-list');
   list.innerHTML = '';
-  if (chartLibrary.length === 0) {
+  if (library.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'chart-empty';
-    empty.textContent = '谱面库是空的。把 .pez 文件复制进项目的 charts/ 目录，刷新页面就会出现在这里。';
+    empty.textContent = '谱面库是空的。把 .pez 拖进来，或者复制进项目的 charts/ 目录再刷新页面。';
     list.appendChild(empty);
     return;
   }
 
-  for (const entry of chartLibrary) {
+  for (const entry of library) {
     const record = bestForSource(entry.name);
-    const meta = record ? `最好 ${record.score} · ${record.rank}` : '点击游玩';
+    const meta = record ? `最好 ${record.score} · ${record.rank}` : '点击查看';
     const row = document.createElement('button');
     row.type = 'button';
     row.className = 'chart-row';
-    row.innerHTML = `<span class="name">${escapeHtml(entry.name)}</span><span class="meta">${escapeHtml(meta)}</span>`;
-    row.addEventListener('click', () => void openFromLibrary(entry.url, entry.name));
+    row.innerHTML =
+      `<span class="name">${escapeHtml(entry.name)}${entry.saved ? '<span class="tag">已导入</span>' : ''}</span>` +
+      `<span class="meta">${escapeHtml(meta)}</span>`;
+    row.addEventListener('click', () => void openChartDetail(entry));
     list.appendChild(row);
   }
 }
 
-async function openFromLibrary(url: string, name: string): Promise<void> {
-  // 用户激活（user activation）是有时限的，唤醒音频上下文要趁点击还热乎，
-  // 别等 fetch + 解码走完再调，那时候可能已经过期了。
-  void clock.resume();
-  setStatus(`正在加载 ${name} …`);
+// —————————————— 谱面详情 ——————————————
+
+/** 详情页正在显示的那一项（删除按钮要用） */
+let detailEntry: LibraryEntry | null = null;
+
+function factRow(label: string, value: string): string {
+  return `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`;
+}
+
+/**
+ * 打开详情页：先把 .pez 解出来（解包 / 解析 / 贴图 / 曲绘），**不解音频** ——
+ * 曲绘和信息先出来，按下「开始」再解码，详情页才不会卡一下。
+ */
+async function openChartDetail(entry: LibraryEntry): Promise<void> {
+  detailEntry = entry;
+  showScreen('chart');
+
+  const cover = $<HTMLImageElement>('chart-cover-img');
+  const coverEmpty = $('chart-cover-empty');
+  $('chart-name').textContent = entry.name;
+  $('chart-sub').textContent = '';
+  $('chart-facts').innerHTML = '';
+  $('chart-best').textContent = '';
+  $('chart-detail-status').textContent = '正在读取谱面…';
+  $<HTMLButtonElement>('chart-start').disabled = true;
+  $('chart-delete').hidden = !entry.saved;
+  cover.hidden = true;
+  cover.removeAttribute('src');
+  coverEmpty.hidden = false;
+  coverEmpty.textContent = '正在读取曲绘…';
+
   try {
-    const res = await fetch(url);
+    const res = await fetch(entry.url);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    await loadPezBuffer(await res.arrayBuffer(), `${name}.pez`);
-    startPlaying();
+    await prepareChartBuffer(await res.arrayBuffer(), `${entry.name}.pez`);
   } catch (err) {
-    setStatus(`加载失败：${err instanceof Error ? err.message : String(err)}`, 'error');
+    $('chart-detail-status').textContent = `读取失败：${err instanceof Error ? err.message : String(err)}`;
+    return;
   }
+  if (!chart) return;
+
+  $('chart-name').textContent = chart.meta.name;
+  $('chart-sub').textContent = `${chart.meta.level} · ${chart.meta.charter} · ${chart.meta.composer}`;
+  const minutes = Math.floor(chart.durationSeconds / 60);
+  const seconds = Math.round(chart.durationSeconds % 60);
+  $('chart-facts').innerHTML = [
+    factRow('难度', chart.meta.level),
+    factRow('谱师', chart.meta.charter),
+    factRow('作曲', chart.meta.composer),
+    factRow('音符', String(chart.totalNotes)),
+    factRow('最大连击', String(chart.maxCombo)),
+    factRow('时长', `${minutes}:${String(seconds).padStart(2, '0')}`),
+    factRow('BPM', String(chart.time.segments[0]?.bpm ?? 0)),
+    factRow('判定线', String(chart.lines.length)),
+  ].join('');
+
+  const best = bestRecord(chartIdOf(chart));
+  $('chart-best').textContent = best
+    ? `本机最好：${best.score} · ${best.rank}（${new Date(best.playedAt).toLocaleDateString()}）`
+    : '还没有成绩';
+
+  if (artUrl) {
+    cover.src = artUrl;
+    cover.hidden = false;
+    coverEmpty.hidden = true;
+  } else {
+    coverEmpty.textContent = '这个谱面包里没有曲绘';
+  }
+
+  $('chart-detail-status').textContent = settings.demoMode
+    ? '现在开着演示模式：开始之后只播放、不判定。'
+    : '';
+  $<HTMLButtonElement>('chart-start').disabled = false;
 }
 
 // —————————————— 加载谱面 ——————————————
@@ -279,7 +366,13 @@ function restartSession(): void {
   renderGameHud(true);
 }
 
-async function loadPezBuffer(buffer: ArrayBuffer, sourceName: string): Promise<void> {
+/** 当前谱面的音频字节；按「开始」时才解码 */
+let pendingAudio: ArrayBuffer | null = null;
+/** 已经解好音频的谱面名，换谱面要重新解 */
+let audioDecodedFor: string | null = null;
+
+/** 解包 + 解析 + 贴图 + 曲绘。不解音频（那是 startPlaying 的事）。 */
+async function prepareChartBuffer(buffer: ArrayBuffer, sourceName: string): Promise<void> {
   if (!isPez(buffer)) throw new Error('这不是 .pez 文件（ZIP 头不对）');
 
   const pkg = loadPez(buffer);
@@ -293,7 +386,6 @@ async function loadPezBuffer(buffer: ArrayBuffer, sourceName: string): Promise<v
   const parsed = parseChart(pkg.chart);
 
   // 判定线贴图：自制谱大量用图片当判定线，不加载的话全都会变成白条
-  setStatus('正在加载判定线贴图…');
   const textures = await loadLineTextures(parsed, pkg.files);
   if (lineTextures) disposeLineTextures(lineTextures);
   lineTextures = textures;
@@ -305,12 +397,11 @@ async function loadPezBuffer(buffer: ArrayBuffer, sourceName: string): Promise<v
 
   clock.stop();
   input.reset();
-  const audioBytes = pkg.audioName ? (pkg.files.get(pkg.audioName)!.buffer as ArrayBuffer) : null;
+  clock.pause();
 
-  if (audioBytes) {
-    setStatus('正在解码音频…');
-    await clock.decode(audioBytes);
-  }
+  const audioBytes = pkg.audioName ? (pkg.files.get(pkg.audioName)!.buffer as ArrayBuffer) : null;
+  pendingAudio = audioBytes;
+  audioDecodedFor = null;
 
   if (artUrl) URL.revokeObjectURL(artUrl);
   artUrl = null;
@@ -322,25 +413,48 @@ async function loadPezBuffer(buffer: ArrayBuffer, sourceName: string): Promise<v
     document.body.style.backgroundImage = '';
   }
 
-  setStatus(audioBytes ? '' : '这个谱面包里没有音频，只能看谱面', audioBytes ? 'info' : 'error');
   updateLayout();
   updateChartInfo();
   renderGameHud(true);
 }
 
-async function loadPezFile(file: File): Promise<void> {
+/** 拖进来 / 选进来的谱面：先存进谱面库，再打开详情页（点「开始」才进游戏） */
+async function importChartFile(file: File): Promise<void> {
+  // 用户激活是有时限的，唤醒音频上下文要趁这会儿还热乎
   void clock.resume();
-  setStatus(`正在读取 ${file.name} …`);
+  setStatus(`正在保存 ${file.name} …`);
   try {
-    await loadPezBuffer(await file.arrayBuffer(), file.name);
-    startPlaying();
+    const bytes = await file.arrayBuffer();
+    if (!isPez(bytes)) throw new Error('这不是 .pez 文件（ZIP 头不对）');
+
+    const before = new Set(library.filter((entry) => entry.saved).map((entry) => entry.name));
+    const saved = await saveChart(normalizeName(file.name), bytes);
+    // 桌面版遇到重名会加 -2 后缀，所以取「存完之后多出来的那一个」
+    const added = saved.find((entry) => !before.has(entry.name)) ?? saved[saved.length - 1];
+    await refreshLibrary();
+
+    setStatus(`已保存到谱面库：${added.name}`);
+    window.setTimeout(() => setStatus(''), 2600);
+
+    const entry =
+      library.find((item) => item.saved && item.name === added?.name) ??
+      (added ? { name: added.name, url: added.url, saved: true } : null);
+    if (entry) await openChartDetail(entry);
   } catch (err) {
-    setStatus(`加载失败：${err instanceof Error ? err.message : String(err)}`, 'error');
+    setStatus(`导入失败：${err instanceof Error ? err.message : String(err)}`, 'error');
   }
 }
 
-/** 切到游玩画面并从头开始播放 */
-function startPlaying(): void {
+/** 从详情页（或重打）开始：这时候才解码音频，然后切到游玩画面 */
+async function startPlaying(): Promise<void> {
+  if (!chart) return;
+  if (pendingAudio && audioDecodedFor !== chartName) {
+    setStatus('正在解码音频…');
+    await clock.decode(pendingAudio);
+    audioDecodedFor = chartName;
+  }
+  setStatus(pendingAudio ? '' : '这个谱面包里没有音频，只能看谱面', pendingAudio ? 'info' : 'error');
+
   applyPlayMode();
   paused = false;
   showScreen('play');
@@ -350,6 +464,14 @@ function startPlaying(): void {
     clock.play(0);
     syncPauseUi();
   });
+}
+
+/** 调试用：载入一张谱面并直接从开头开打 */
+async function openAndPlay(url: string, name: string): Promise<void> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  await prepareChartBuffer(await res.arrayBuffer(), `${name}.pez`);
+  await startPlaying();
 }
 
 // —————————————— 游玩 HUD ——————————————
@@ -622,6 +744,8 @@ function applyOffset(seconds: number): void {
 }
 
 function refreshSettingsUi(): void {
+  $('charts-note').textContent = chartStorageHint();
+  $('charts-reveal').hidden = !desktopCharts();
   $<HTMLInputElement>('offset-input').value = String(Math.round(settings.offset * 1000));
   $<HTMLInputElement>('demo-mode').checked = settings.demoMode;
   $<HTMLInputElement>('server-url').value = settings.serverUrl;
@@ -875,6 +999,20 @@ $('go-account-quick').addEventListener('click', () => openAccount('home'));
 $('go-account').addEventListener('click', () => openAccount('settings'));
 $('import-back').addEventListener('click', () => showScreen('home'));
 $('tutorial-back').addEventListener('click', () => showScreen('home'));
+$('chart-back').addEventListener('click', () => showScreen('import'));
+$('chart-start').addEventListener('click', () => void startPlaying());
+$('chart-delete').addEventListener('click', () => {
+  void (async () => {
+    if (!detailEntry?.saved) return;
+    if (!window.confirm(`删除本机保存的谱面「${detailEntry.name}」？云端的成绩不会被删。`)) return;
+    await removeSavedChart(detailEntry.name);
+    await refreshLibrary();
+    showScreen('import');
+  })();
+});
+$('charts-reveal').addEventListener('click', () => {
+  void desktopCharts()?.reveal();
+});
 $('tutorial-play').addEventListener('click', () => showScreen('import'));
 $('settings-back').addEventListener('click', () => showScreen(settingsReturn));
 $('account-back').addEventListener('click', () => showScreen(accountReturn));
@@ -903,14 +1041,14 @@ $('pause-home').addEventListener('click', () => {
   leavePlay('暂停菜单里点了返回主菜单');
 });
 
-$('result-retry').addEventListener('click', () => startPlaying());
+$('result-retry').addEventListener('click', () => void startPlaying());
 $('result-settings').addEventListener('click', () => openSettings('result'));
 $('result-back').addEventListener('click', () => leavePlay('结算页点了返回主菜单'));
 
 $('file').addEventListener('change', (event) => {
   const target = event.target as HTMLInputElement;
   const file = target.files?.[0];
-  if (file) void loadPezFile(file);
+  if (file) void importChartFile(file);
 });
 
 /**
@@ -955,7 +1093,7 @@ document.body.addEventListener('drop', (event) => {
   document.body.classList.remove('dragging');
   $('drop-zone').classList.remove('hot');
   const file = event.dataTransfer?.files?.[0];
-  if (file) void loadPezFile(file);
+  if (file) void importChartFile(file);
 });
 
 window.addEventListener('keydown', (event) => {
@@ -1039,6 +1177,10 @@ declare global {
       screen(): string;
       go(next: string): void;
       open(url: string, name?: string): Promise<void>;
+      /** 按「导入」的完整流程走一遍：抓一个 .pez、存进谱面库、打开详情页 */
+      import(url: string, name: string): Promise<void>;
+      /** 详情页上按「开始」 */
+      start(): Promise<void>;
       /** 跳时间：界面上没有进度条了，检查谱面时用这个 */
       seek(seconds: number): void;
       /** 直接跳到曲子末尾出结算，用来验证结算页 */
@@ -1136,7 +1278,13 @@ window.hyw = {
   go(next: string): void {
     showScreen(next as Screen);
   },
-  open: (url: string, name = 'chart') => openFromLibrary(url, name),
+  open: (url: string, name = 'chart') => openAndPlay(url, name),
+  import: async (url: string, name: string) => {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    await importChartFile(new File([await res.arrayBuffer()], `${name}.pez`));
+  },
+  start: () => startPlaying(),
   seek(seconds: number): void {
     clock.seek(seconds);
     restartSession();
@@ -1185,7 +1333,9 @@ window.hyw = {
       .then((url) => url.slice(url.indexOf(',') + 1));
   },
   settings,
-  library: chartLibrary,
+  get library() {
+    return library;
+  },
   clock,
   session,
   input,
@@ -1222,7 +1372,8 @@ window.addEventListener('resize', () => {
 
 // —————————————— 启动 ——————————————
 
-renderChartList();
+renderChartList(); // 先渲染仓库自带的那几张，导入保存的随后异步合进来
+void refreshLibrary();
 updateLayout();
 fillTutorial();
 applyPlatformHints();

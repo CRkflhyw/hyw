@@ -10,10 +10,10 @@
  * - Electron 默认 `autoplayPolicy = no-user-gesture-required`，所以不用先点一下才出声。
  * - `HYW_SMOKE=1` 时启动后把页面里的状态打出来就退出，用于在无人值守环境里验证打包结果。
  */
-const { app, BrowserWindow, Menu, ipcMain, protocol, net, screen } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, protocol, net, screen, shell } = require('electron');
 const { join, normalize } = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { existsSync, readFileSync, readdirSync, writeFileSync } = require('node:fs');
+const { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } = require('node:fs');
 
 const DIST = join(__dirname, '..', 'dist');
 const ENTRY = 'app://hyw/index.html';
@@ -84,8 +84,50 @@ function fileFor(requestUrl) {
   let rel = decodeURIComponent(pathname);
   if (rel === '/' || rel === '') rel = '/index.html';
   const file = normalize(join(DIST, rel));
-  // 防目录穿越：解析后的路径必须还在 dist 里
-  return file.startsWith(normalize(DIST)) ? file : null;
+  // 防目录穿越：解析后的路径必须还在 dist 里；
+  // 文件不存在也要返回 null —— 否则 app://hyw/imports/... 会被这里抢先接走，
+  // 变成一个读不到的 dist 路径（表现就是导入的谱面加载不出来）
+  return file.startsWith(normalize(DIST)) && existsSync(file) ? file : null;
+}
+
+/** 导入的谱面存这儿：userData 下的 charts 目录（真文件夹，文件管理器里能看到） */
+function CHARTS_DIR() {
+  return join(app.getPath('userData'), 'charts');
+}
+
+/** 只留文件名，挡掉路径分隔符和 ..，并且必须以 .pez 结尾 */
+function safeChartFileName(name) {
+  const base = String(name).replace(/^.*[\/]/, '').trim();
+  if (base === '' || base.includes('..')) return null;
+  const withExt = /.pez$/i.test(base) ? base : `${base}.pez`;
+  return /[<>:"|?*]/.test(withExt) ? null : withExt;
+}
+
+function listSavedCharts() {
+  try {
+    mkdirSync(CHARTS_DIR(), { recursive: true });
+  } catch {
+    return [];
+  }
+  return readdirSync(CHARTS_DIR())
+    .filter((file) => /.pez$/i.test(file))
+    .map((file) => ({
+      name: file.replace(/.pez$/i, ''),
+      file,
+      url: `app://hyw/imports/${encodeURIComponent(file)}`,
+    }));
+}
+
+/** app://hyw/imports/<文件名> → userData/charts/<文件名> */
+function importedChartFile(requestUrl) {
+  const { pathname } = new URL(requestUrl);
+  const prefix = '/imports/';
+  const rel = decodeURIComponent(pathname);
+  if (!rel.startsWith(prefix)) return null;
+  const file = safeChartFileName(rel.slice(prefix.length));
+  if (!file) return null;
+  const full = join(CHARTS_DIR(), file);
+  return existsSync(full) ? full : null;
 }
 
 async function main() {
@@ -143,6 +185,35 @@ async function main() {
     win.setFullScreen(Boolean(on));
     return currentSizePayload(win);
   });
+
+  // 导入的谱面：存进 userData/charts（真的文件夹），并通过 app://hyw/imports/<文件> 读回来
+  ipcMain.handle('hyw:charts-list', () => listSavedCharts());
+  ipcMain.handle('hyw:charts-save', (_event, payload) => {
+    const file = safeChartFileName(payload?.name ?? '');
+    if (!file) throw new Error('谱面文件名不对');
+    const bytes = payload?.bytes;
+    if (!bytes) throw new Error('没收到谱面内容');
+    mkdirSync(CHARTS_DIR(), { recursive: true });
+    // 重名不覆盖：加 -2、-3 这样的后缀，免得手滑把以前导入的顶掉
+    let target = join(CHARTS_DIR(), file);
+    for (let i = 2; existsSync(target); i++) {
+      target = join(CHARTS_DIR(), file.replace(/\.pez$/i, '') + `-${i}.pez`);
+    }
+    writeFileSync(target, Buffer.from(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)));
+    return listSavedCharts();
+  });
+  ipcMain.handle('hyw:charts-remove', (_event, name) => {
+    const file = safeChartFileName(String(name ?? ''));
+    if (file) {
+      try {
+        unlinkSync(join(CHARTS_DIR(), file));
+      } catch {
+        // 文件不在了就算了，返回最新列表即可
+      }
+    }
+    return listSavedCharts();
+  });
+  ipcMain.handle('hyw:charts-reveal', () => shell.openPath(CHARTS_DIR()));
 
   win.webContents.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown') return;
@@ -204,13 +275,28 @@ async function main() {
     }
     console.log('SMOKE-WINDOW ' + JSON.stringify({ sizeBefore, sizeAfter }));
 
+    // 顺带验一下谱面文件夹那条链路：存进去 → 列出来 → 再用 app:// 读回来
+    let charts = null;
+    if (process.env.HYW_SMOKE_CHARTS === '1' && sizeBefore) {
+      charts = await win.webContents.executeJavaScript(`(async () => {
+        const bytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00, 0x00]);
+        const saved = await window.hywDesktop.charts.save('smoke-test.pez', bytes);
+        const list = await window.hywDesktop.charts.list();
+        const hit = list.find((item) => item.name.startsWith('smoke-test'));
+        const res = await fetch(hit.url);
+        const back = new Uint8Array(await res.arrayBuffer());
+        return { saved: saved.map((item) => item.name), list: list.map((item) => item.name), bytes: Array.from(back) };
+      })()`);
+    }
+    console.log('SMOKE-CHARTS ' + JSON.stringify(charts));
+
     app.exit(state.ready ? 0 : 2);
   }
 }
 
 app.whenReady().then(() => {
   protocol.handle('app', (request) => {
-    const file = fileFor(request.url);
+    const file = fileFor(request.url) ?? importedChartFile(request.url);
     if (!file) return new Response('400', { status: 400 });
     return net.fetch(pathToFileURL(file).toString());
   });

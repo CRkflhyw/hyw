@@ -15,4 +15,11 @@ contextBridge.exposeInMainWorld('hywDesktop', {
   onWindowChange: (callback) => {
     ipcRenderer.on('hyw:window-changed', (_event, size) => callback(size));
   },
+  /** 导入的谱面存在 userData 的 charts 目录里（真的文件，在文件管理器里能看到） */
+  charts: {
+    list: () => ipcRenderer.invoke('hyw:charts-list'),
+    save: (name, bytes) => ipcRenderer.invoke('hyw:charts-save', { name, bytes }),
+    remove: (name) => ipcRenderer.invoke('hyw:charts-remove', name),
+    reveal: () => ipcRenderer.invoke('hyw:charts-reveal'),
+  },
 });
