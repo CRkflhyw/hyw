@@ -16,7 +16,10 @@
     "exe": "node tools/build-exe.mjs",
     "exe:fast": "electron-builder --win portable",
     "server": "node server/index.mjs",
+    "public": "node server/public.mjs",
     "check:server": "node tools/server-check.mjs",
+    "check:gateway": "node tools/gateway-check.mjs",
+    "check:mobile": "node tools/mobile-patch-check.mjs",
     "linux": "node tools/build-exe.mjs --linux"
   },
   "dependencies": {

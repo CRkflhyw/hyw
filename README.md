@@ -3,7 +3,8 @@
 Phigros 谱面预览与游玩 —— 导入 `.pez` 谱面包，让谱面自己跑一遍看效果，或者亲自上手打。
 
 基于 Vite + TypeScript + Pixi.js，自带 RPE 谱面解析器、判定层和一个零依赖的成绩服务。
-电脑（Windows / Linux）、手机（Android / iOS）、浏览器上都能玩，成绩可以互相同步。
+电脑（Windows / Linux）、手机（Android / iOS）、浏览器上都能玩；官方公共账号服务已经开好，
+装上就能注册，三端登录同一个账号、成绩互通。
 
 ## 直接下载安装
 
@@ -83,7 +84,10 @@ npm run dev
 | `npm run check:judgment` | 判定层自检（合成一份 BPM 60 的谱面，断言各评级边界与计分公式） |
 | `npm run check:text` | 文字事件自检（显示时长、清除、打字机） |
 | `npm run check:server` | 成绩服务自检（注册 / 登录 / 上传比较 / 跨账号隔离 / 鉴权 / CORS） |
-| `npm run server` | 单独起成绩服务（开发服务器和桌面版都会自动起一个，一般不用手动跑） |
+| `npm run check:gateway` | 端口分流器自检（HTTP / Minecraft 两种流量、拆包） |
+| `npm run check:mobile` | 手机端补丁自检（横屏 + 明文 HTTP，注入与幂等） |
+| `npm run server` | 单独起成绩服务（开发服务器会顺手起一个，一般不用手动跑） |
+| `npm run public` | 起「成绩服务 + 端口分流器」，官方公网入口用的就是它（开机计划任务也是跑这个） |
 | `npm run exe` | 打 Windows 单文件 exe（产物在 `dist-exe/`） |
 | `npm run linux` | 打 Linux AppImage（只能在 Linux 上打） |
 | `npm run mobile:sync` | 构建网页 + 同步到 Capacitor 原生工程 |
@@ -110,33 +114,54 @@ npm run dev
 | 账号与云同步 | 登录 / 注册、同步按钮、清空本机成绩 |
 | 谱面库 | 写着导入的谱面存在哪；桌面版有个「打开谱面文件夹」 |
 | 窗口分辨率 | 只在打包的桌面版里出现：三档尺寸 + 全屏，选一次就记住（画面区域，不含标题栏） |
-| 服务器地址 | 留空用当前站点的 `/api`；打包出来的 App 要手填 |
+| 服务器地址 | 留空连官方服务器（网页版用当前站点的 `/api`）；自建服务器时填自己的地址 |
 
 偏移和服务器地址存在浏览器里（`localStorage`）。偏移和具体设备的音频路径有关，
 所以**每台设备各校准一次**更合理，不会跟着账号走。
 
 ## 账号与云同步
 
-**平常自己用不用配任何东西**：仓库里自带一个零依赖的成绩服务（`server/index.mjs`，只用 Node 标准库，
-数据存在一个 JSON 文件里），`npm run dev` / `npm run preview` 会把本机这个服务一起拉起来，
-桌面版（exe / AppImage）也自带一个（启动时在本机 8090 上起），设置里「服务器地址」留空就用它。
+**装上就能注册，不用自己配服务器。** 打包出来的桌面版（exe / AppImage）和手机版（APK / IPA）
+默认连官方公共服务器 `http://118.25.197.26:25565/api`；网页版用当前站点的 `/api`
+（开发和预览服务器会把它代理到本机成绩服务）。同一个账号登录三端，成绩跟着走。
+「设置 → 服务器地址」里可以改，手填的优先；换账号、换服务器都不影响本机已有的成绩。
 
-**想让电脑 / 手机 / 网页三端成绩互通**，才需要在某一台机器上跑这个服务、并让三端都填那台地址：
+官方服务就是仓库里自带的那个零依赖服务（`server/index.mjs`，只用 Node 标准库，数据存在一个 JSON 文件里），
+托管在开发机上，通过 frp 的 25565 隧道出公网：
 
-```bash
-npm run server                       # 默认 http://0.0.0.0:8090，数据写 server/data.json
-npm run server -- --port 9000        # 换端口；也可以用 HYW_PORT / HYW_DB 环境变量
+```
+玩家 ──HTTP──> 118.25.197.26:25565 ──frp──> 本机 25567（server/gateway.mjs）
+                                               ├─ HTTP  → 127.0.0.1:8090（成绩服务）
+                                               └─ 其他  → 127.0.0.1:25565（Minecraft）
 ```
 
-然后在**每个设备**的「设置 → 服务器地址」里填同一个地址（填主机就行，`/api` 会自动补上），例如
-`http://192.168.1.15:8090`。填完点「保存」，状态行会显示连上的服务版本和账号数。
+那台 frp 服务端只放行 25565 一个端口，所以加了协议分流器，让账号接口和 Minecraft 共用这个端口。
+`npm run public` 会把「成绩服务 + 分流器」一起起来。Windows 上两个计划任务都是开机的
+ONSTART 任务（SYSTEM 身份）：`hyw-public-server` 跑仓库里的 `server/run-public.cmd`
+（进程挂了 5 秒后重来，日志在 `server/public.log`），`hyw-frp-tunnel` 跑 frp 目录下的
+`run-frpc.cmd`。不想让它们常驻的话：
 
-- 网页版和服务器跑在同一台机器时，服务器地址**留空**即可：开发和预览服务器都会把 `/api`
-  转发到本机的 `127.0.0.1:8090`（`vite.config.ts` 里的 proxy）。成绩服务换过端口的话，
-  要么改这个代理，要么在设置里手填完整地址。
-- 打包出来的 exe / AppImage / APK / IPA 里没有同源后端，一定要手填，否则只能当单机用。
-- 服务器得让各设备都能连上：局域网直接用内网地址；异地要么走 VPN（见「从别的设备打开」），
-  要么放公网。**注意这个服务没有 HTTPS**，放公网的话套一层反代加密，别让密码裸奔。
+```powershell
+Stop-ScheduledTask -TaskName hyw-public-server, hyw-frp-tunnel
+Unregister-ScheduledTask -TaskName hyw-public-server, hyw-frp-tunnel -Confirm:$false
+```
+
+几个要点：
+
+- **官方入口是 IP + 非标准端口**：`crkfl.ry.com` 公网是 NXDOMAIN（只在本机 hosts 里），
+  而且这台云主机没备案，腾讯云会把走域名的 HTTP 请求拦成「网站未完成备案」；IP 直连不受影响，
+  所以客户端里写的是 IP。以后换服务器，构建时设 `VITE_HYW_API=http://你的地址/api`
+  （见 `src/ui/settings.ts`），或者让玩家在设置里手填。
+- **服务只有 HTTP、没有 HTTPS**：密码会在隧道里明文传输，**别用你常用的密码**。
+  自己公网部署的话建议套一层 HTTPS 反代；官方入口暂时只能这样（frp 服务端没开 vhost、也没有证书）。
+- **可用性取决于托管的这台电脑**：关机、断网、frp 掉线时注册 / 登录会失败，但本地成绩照常记录，
+  恢复后同步即可。服务端数据在 `server/data.json`（已 gitignore），备份就拷这个文件。
+- **限速**：登录按「IP + 用户名」10 分钟 30 次，注册按 IP 10 分钟 60 次。躲在隧道后面时
+  所有玩家共用一个 IP，所以注册上限给得比较宽，登录按账号分开、互不挤占。
+- **自建服务器**：`npm run server` 起一个（默认 `http://0.0.0.0:8090`，数据写 `server/data.json`；
+  也可以用 `HYW_PORT` / `HYW_DB` 环境变量），然后在每台设备的设置里填同一个地址
+  （填主机就行，`/api` 会自动补上），例如 `http://192.168.1.15:8090`。局域网直接用内网地址，
+  异地要么走 VPN（见「从别的设备打开」），要么放公网并自己加 HTTPS。
 - 成绩按「分数 → 准确率 → 最大连击」比大小：同步时先把云端更好的拉下来，再把本机更好的推上去。
   用户名 2~20 个字符（中文、字母、数字、下划线、短横线），密码至少 6 位。
 - 登录状态（token）只存在本机；服务器连不上时同步会失败并提示，**本机成绩不受影响**。
@@ -173,20 +198,21 @@ src/
   render/    Pixi.js 谱面渲染
   audio/     基于 Web Audio 的歌曲时钟
   ui/        谱面库、设置、账号与界面切换
-server/      账号 / 云成绩服务（零依赖，数据存 server/data.json）
+server/      账号 / 云成绩服务（零依赖，数据存 server/data.json）；
+             公网入口：gateway.mjs（25565 端口分流）、public.mjs（服务 + 分流器）
 electron/    Electron 主进程、preload 桥、桌面版图标
-tools/       自检脚本（判定 / 文字 / 成绩服务）、打包与注入脚本
+tools/       自检脚本（判定 / 文字 / 成绩服务 / 分流器 / 手机补丁）、打包与注入脚本
 ```
 
 判定参数全部集中在 `src/game/judgment.ts`，每一条都注明了假设，想调手感改这一个文件就可以。
 改完记得跑 `npm run check:judgment`。
 
-`tools/` 里除了三个自检脚本，还有几支「构建期注入」的：
+`tools/` 里除了几个自检脚本，还有几支「构建期注入」的：
 
 - `build-exe.mjs`：打桌面包，构建期间把第三方谱面临时挪出 `charts/`
 - `make-icon.mjs`：生成 `electron/icon.png`（AppImage 必须有图标）
 - `patch-android-signing.mjs`：给生成的 Android 工程注入签名配置与版本号
-- `patch-mobile-orientation.mjs`：给生成的 Android / iOS 工程锁横屏
+- `patch-mobile-orientation.mjs`：给生成的 Android / iOS 工程锁横屏 + 放行明文 HTTP
 - `release-notes.mjs`：从 `CHANGELOG.md` 生成 Release 说明
 
 ## 渲染约定（和 RPE 对齐的几处）
@@ -226,7 +252,7 @@ hyw.desktop()                 // 桌面版的窗口尺寸状态（网页版里�
 | 同一个 WiFi / 局域网 | `http://192.168.1.15/` | 需要在防火墙放行 TCP 80 的入站（本机已加过规则，只放行同网段） |
 | 异地设备（**推荐**） | `http://26.39.174.48/` | 让对方装 **Radmin VPN** 并加入同一个网络。点对点直连，速度够传几 MB 的谱面包 |
 | 临时给外网看一眼 | `ssh -R 80:127.0.0.1:4173 nokey@localhost.run` | 免装软件；但免费隧道实测只有 ~2 KB/s，打开界面可以，谱面文件传不动 |
-| 固定域名 | `http://crkfl.ry.com/` | 域名要指向这台机器或穿透服务端；用 frp 的话服务端还要配 `vhostHTTPPort` |
+| 固定域名 | 目前没有 | `crkfl.ry.com` 只在本机 hosts 里（公网 NXDOMAIN），frp 服务端也没开 `vhostHTTPPort`，先别指望域名；账号服务走的是 IP + 25565，见「账号与云同步」 |
 
 几个要点：
 
@@ -251,7 +277,7 @@ npm run linux      # Linux：dist-exe/hyw-<版本>-linux.AppImage（只能在 Li
 
 npm run mobile:sync                                # 构建网页 + 同步到原生工程
 npx cap add android                                # 第一次要先生成原生工程
-node tools/patch-mobile-orientation.mjs android     # 锁横屏（和 CI 一样，生成后注入）
+node tools/patch-mobile-orientation.mjs android     # 锁横屏 + 放行明文 HTTP（和 CI 一样，生成后注入）
 cd android && ./gradlew assembleDebug               # 产物在 app/build/outputs/apk/debug/
 ```
 
@@ -311,8 +337,8 @@ Windows + Linux。跑完在那次 run 的页面底部 **Artifacts** 里能下载
 两条路：用 Sideloadly / AltStore 配自己的 Apple ID 重签（免费，7 天有效），
 或者买付费开发者账号后在 CI 里全自动签名。
 
-打包出来的 App **不带成绩服务**，要在「设置 → 服务器地址」里填服务器地址才能用账号同步
-（见「[账号与云同步](#账号与云同步)」）；不填也能玩，只是成绩存在本机。
+打包出来的 App 默认连官方公共服务器（见「[账号与云同步](#账号与云同步)」），装上就能注册；
+想用自己的服务器就在设置里改地址。不联网也能玩，只是成绩存在本机。
 
 ## 已知情况
 
@@ -321,8 +347,9 @@ Windows + Linux。跑完在那次 run 的页面底部 **Artifacts** 里能下载
   `-unsigned.ipa` 的版本下，或者等下一次构建。别的平台不受影响。
 - **Android 目前的 APK 是 debug 签名**：每次 CI 的调试密钥都不一样，覆盖安装前要先卸载旧版。
   配上那 4 个 Secrets 之后会自动变成固定签名的 release 版。
-- **账号系统只有账号 + 成绩**：没有排行榜、玩家等级、头像，也看不到别人的成绩；
-  服务器是自带的、没有 HTTPS，公网部署要自己套反代。
+- **官方账号服务依赖这台开发机和 frp 隧道**：机器关机 / 断网 / 隧道掉线时注册、登录不了，
+  本地成绩不受影响，恢复后同步即可；官方入口只有明文 HTTP，别用常用密码。
+- **账号系统只有账号 + 成绩**：没有排行榜、玩家等级、头像，也看不到别人的成绩。
 - **成绩是「信客户端」的**：服务端只做格式校验和比大小，适合自己和朋友玩，不适合公开排名。
 
 ## 更新日志
@@ -333,6 +360,8 @@ Release 页面上的说明就是从这里取的。
 
 | 版本 | 日期 | 这一版做了什么 |
 | --- | --- | --- |
+| [v3.0.4](https://github.com/CRkflhyw/hyw/releases/tag/v3.0.4) | 2026-12-03 | 所有玩家共用官方账号服务器（三端默认同一个号）、手机端放行明文 HTTP、登录限速按账号 |
+| [v3.0.3](https://github.com/CRkflhyw/hyw/releases/tag/v3.0.3) | 2026-12-02 | 修注册失败（成绩服务自动启动）、Windows 图标、导入谱面保存、谱面详情页 |
 | [v3.0.READ](https://github.com/CRkflhyw/hyw/releases/tag/v3.0.READ) | 2026-12-01 | 只是文档：README 按现在的样子整体重写 |
 | [v3.0.2](https://github.com/CRkflhyw/hyw/releases/tag/v3.0.2) | 2026-12-01 | 手机端锁横屏；桌面版设置里能改窗口分辨率 |
 | [v3.0.1.1](https://github.com/CRkflhyw/hyw/releases/tag/v3.0.1.1) | 2026-11-30 | 只更新桌面端：修演示模式与「继续游玩」不一致、Esc 不再误退；新增 Linux 版 |

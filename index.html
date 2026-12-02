@@ -334,12 +334,12 @@
         <section class="setting-block">
           <h3>服务器地址</h3>
           <p class="setting-note">
-            留空就用当前站点的 <code>/api</code>。打包出来的 App 要手填服务器地址（接口都挂在
-            <code>/api</code> 下，会自动补上），例如 <code>http://192.168.1.15:8090</code> ——
-            手机和电脑填同一台，成绩才会互通。
+            留空就连官方服务器（网页版是当前站点的 <code>/api</code>；桌面版和手机版默认连官方公共服务器）。
+            想自建就填自己的地址，接口都在 <code>/api</code> 下、会自动补上，例如
+            <code>http://192.168.1.15:8090</code>。
           </p>
           <div class="url-row">
-            <input id="server-url" type="text" spellcheck="false" placeholder="http://192.168.1.15:8090" />
+            <input id="server-url" type="text" spellcheck="false" placeholder="留空 = 官方服务器" />
             <button id="server-url-save" class="button-like" type="button">保存</button>
           </div>
           <p id="server-url-status" class="setting-note"></p>

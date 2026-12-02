@@ -15,5 +15,8 @@ ios/
 server/data.json
 server/data.json.tmp
 
+# 公网服务的常驻日志（计划任务用 server/run-public.cmd 拉起）
+server/public.log
+
 # Electron 打包产物（108MB 的 exe，走 Release 分发，不进仓库）
 dist-exe/

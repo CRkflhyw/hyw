@@ -27,13 +27,15 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 /** 客户端版本，/api/health 报出去，方便手机端确认连的是不是同一台服务器 */
-const VERSION = '3.0.3';
+const VERSION = '3.0.4';
 /** 登录有效期 */
 const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 /** 请求体上限：成绩对象只有几百字节，64KB 已经很宽松 */
 const MAX_BODY = 64 * 1024;
-/** 注册 / 登录的限速：同一个 IP 十分钟内最多试这么多次 */
-const RATE_MAX = 30;
+/** 登录限速：同一个 IP + 同一个用户名，十分钟内最多试这么多次（防撞库） */
+const LOGIN_MAX = 30;
+/** 注册限速：同一个 IP 十分钟内最多这么多次。官方服务躲在隧道后面时所有玩家共用一个 IP，给足余量 */
+const REGISTER_MAX = 60;
 const RATE_WINDOW_MS = 10 * 60 * 1000;
 
 const USERNAME_RE = /^[\u4e00-\u9fa5A-Za-z0-9_-]{2,20}$/u;
@@ -182,15 +184,17 @@ export function startScoreServer(options = {}) {
     return req.socket.remoteAddress ?? 'unknown';
   }
 
-  // 登录 / 注册的限速：内存里记每个 IP 的尝试时刻。重启就清零，够用了。
+  // 登录 / 注册的限速：内存里记每个 key 的尝试时刻。重启就清零，够用了。
+  // 官方服务躲在 frp 隧道后面时，所有请求的 IP 都是 127.0.0.1 —— 登录只按 IP 算的话，
+  // 一个账号被撞就会连累全服；所以登录的 key 带上用户名，各人互不影响。
   const attempts = new Map();
 
-  function rateLimited(ip) {
+  function rateLimited(key, max) {
     const now = Date.now();
-    const recent = (attempts.get(ip) ?? []).filter((at) => now - at < RATE_WINDOW_MS);
+    const recent = (attempts.get(key) ?? []).filter((at) => now - at < RATE_WINDOW_MS);
     recent.push(now);
-    attempts.set(ip, recent);
-    return recent.length > RATE_MAX;
+    attempts.set(key, recent);
+    return recent.length > max;
   }
 
   function bearer(req) {
@@ -285,7 +289,7 @@ export function startScoreServer(options = {}) {
     }
 
     if (segments[0] === 'register' && segments.length === 1 && method === 'POST') {
-      if (rateLimited(clientIp(req))) {
+      if (rateLimited(`register|${clientIp(req)}`, REGISTER_MAX)) {
         sendError(res, 429, '尝试太频繁，稍后再试');
         return;
       }
@@ -322,13 +326,14 @@ export function startScoreServer(options = {}) {
     }
 
     if (segments[0] === 'login' && segments.length === 1 && method === 'POST') {
-      if (rateLimited(clientIp(req))) {
-        sendError(res, 429, '尝试太频繁，稍后再试');
-        return;
-      }
       const body = await readJson(req);
       const username = typeof body.username === 'string' ? body.username.trim() : '';
       const password = typeof body.password === 'string' ? body.password : '';
+      // 按「IP + 用户名」限：隧道后面所有玩家共用一个 IP，不分用户名会互相挤占
+      if (rateLimited(`login|${clientIp(req)}|${username.toLowerCase()}`, LOGIN_MAX)) {
+        sendError(res, 429, '尝试太频繁，稍后再试');
+        return;
+      }
       const user = data.users.find((u) => u.username === username);
       // 用户名不存在和密码不对返回同一句话，不告诉别人这个名字有没有被占用
       if (!user || !verifyPassword(password, user)) {

@@ -18,8 +18,10 @@ const config: CapacitorConfig = {
   appName: 'hyw',
   webDir: 'dist',
   android: {
-    // 用 https://localhost 作为 WebView 的源，音频/存储这些 API 在安全上下文里行为更一致
-    allowMixedContent: false,
+    // 用 https://localhost 作为 WebView 的源，音频/存储这些 API 在安全上下文里行为更一致。
+    // 但官方成绩服务是自建的明文 HTTP（原因见 README「账号与云同步」），
+    // 不放开混合内容的话，页面里的 fetch 会被 WebView 直接拦掉（注册就会失败）。
+    allowMixedContent: true,
   },
   ios: {
     // 音游是横屏玩的

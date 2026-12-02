@@ -6,8 +6,6 @@
  * 偏移本来就和具体设备的音频路径有关，各设备分别校准更合理。
  */
 
-import { isDesktopApp } from './platform';
-
 const OFFSET_KEY = 'hyw.offset';
 const SETTINGS_KEY = 'hyw.settings';
 
@@ -16,27 +14,33 @@ export interface Settings {
   offset: number;
   /** 演示模式：进谱面只按谱面播放一遍，不做判定、不出结算 */
   demoMode: boolean;
-  /** 账号服务器地址，例如 http://192.168.1.15:8090。留空 = 跟着当前站点走 */
+  /** 账号服务器地址，例如 http://192.168.1.15:8090。留空 = 官方服务器（网页版是同源 /api） */
   serverUrl: string;
 }
 
 /**
- * 默认服务器地址：网页版就跑在同一个站点上（`/api`），
- * 但打包后的 App 里页面是 `app://` / `capacitor://` 本地协议，没有同源后端可用，
- * 所以留一个可以手填的地址。
+ * 官方公共服务器：打包出来的桌面版 / 手机版**默认都连它**。
+ * 玩家装上就能注册，三端登录同一个账号，成绩跟着走。
+ *
+ * 想换成自己的服务器：构建时设 `VITE_HYW_API=http://你的地址/api`，
+ * 或者在「设置 → 服务器地址」里手填（手填的优先）。
+ *
+ * 为什么是 IP 而不是域名：这台 frp 服务端的域名没备案，腾讯云会把 HTTP 请求拦成
+ * 「网站未完成备案」页面；服务本身也只有明文 HTTP（原因见 README「账号与云同步」）。
+ * 官方入口靠 frp 的 25565 隧道出来，同一端口上还跑着 Minecraft，分流器见 server/gateway.mjs。
  */
-/** 桌面版自带的本机成绩服务端口（electron 主进程里起的那个） */
-const LOCAL_SCORE_PORT = 8090;
+const OFFICIAL_SERVER = (
+  (import.meta.env.VITE_HYW_API as string | undefined)?.trim() || 'http://118.25.197.26:25565/api'
+).replace(/\/+$/, '');
 
 export function defaultServerUrl(): string {
-  // 网页版：同源的 /api（开发和预览服务器会把它转发到本机成绩服务）
+  // 网页版：同源的 /api —— 开发和预览服务器会把它代理到本机成绩服务；
+  // 自己部署网页时，把 /api 反代到成绩服务就行
   if (location.protocol === 'http:' || location.protocol === 'https:') {
     return `${location.origin}/api`;
   }
-  // 桌面版：app 自己起了一个本机成绩服务，默认就用它（三端互通时再手填共享服务器）
-  if (isDesktopApp()) return `http://127.0.0.1:${LOCAL_SCORE_PORT}/api`;
-  // 手机版：本机没有服务，得填一台三端都连得到的
-  return 'http://crkfl.ry.com/api';
+  // 打包版（桌面 app://、手机 https://localhost）：没有同源后端，连官方公共服务器
+  return OFFICIAL_SERVER;
 }
 
 function readSettings(): Settings {

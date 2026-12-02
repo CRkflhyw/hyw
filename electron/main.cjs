@@ -283,6 +283,8 @@ async function main() {
               fullKeyboard: window.hyw.input.fullKeyboard,
               // 分辨率的设置块只有桌面版才有
               windowBlockHidden: document.getElementById('setting-window').hidden,
+              // 打包版的默认服务器应该是官方公共地址（app:// 没有同源后端）
+              defaultServer: window.hyw.account().defaultServerUrl,
             };
             resolve(info);
           } else if (Date.now() > deadline) {
