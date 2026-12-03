@@ -9,13 +9,17 @@
  * 8090 被占（比如 dev server 先起了自带的那份）就沿用现成的，只起分流器 ——
  * 两个进程同时写 server/data.json 会互相覆盖，所以同一时间只能有一个成绩服务在跑。
  */
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { startGateway } from './gateway.mjs';
 import { startScoreServer } from './index.mjs';
 
+const HERE = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.HYW_PORT ?? 8090);
 const GATEWAY_PORT = Number(process.env.HYW_GATEWAY_PORT ?? 25567);
-/** 对外地址，只用于打印提示；客户端的默认值在 src/ui/settings.ts 里 */
-const PUBLIC_URL = process.env.HYW_PUBLIC_URL ?? 'http://118.25.197.26:25565/api';
+/** 对外地址（网页版和接口共用这个源），只用于打印提示；客户端的默认值在 src/ui/settings.ts 里 */
+const PUBLIC_ORIGIN = (process.env.HYW_PUBLIC_URL ?? 'http://118.25.197.26:25565').replace(/\/+$/, '');
 
 let scoreService = null;
 try {
@@ -43,7 +47,10 @@ try {
   process.exit(1);
 }
 
-console.log(`✔ 公网入口 ${PUBLIC_URL}（分流器本地 127.0.0.1:${gateway.port}）`);
+console.log(`✔ 网页版 ${PUBLIC_ORIGIN}/   接口 ${PUBLIC_ORIGIN}/api（分流器本地 127.0.0.1:${gateway.port}）`);
+if (!existsSync(join(HERE, '..', 'dist', 'index.html'))) {
+  console.log('• dist 还没构建，网页版暂时打不开（接口不受影响）：先跑 npm run build:web');
+}
 
 let closing = false;
 function shutdown() {

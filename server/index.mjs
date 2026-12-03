@@ -10,10 +10,13 @@
  * 中途断电最多丢掉最后一次写入，不会写坏文件。数据量是「几个人 × 几百张谱」级别，
  * 整份读写的开销可以忽略。
  *
+ * 除了 /api 接口，它还顺手托管构建好的网页版（dist/）——官方公网入口
+ * http://118.25.197.26:25565/ 就是这么让浏览器直接打开就能玩的。
+ *
  * 两种用法：
  *
- *   node server/index.mjs [--port 8090] [--host 0.0.0.0] [--db server/data.json]
- *     直接跑（也可以用环境变量 HYW_PORT / HYW_HOST / HYW_DB）
+ *   node server/index.mjs [--port 8090] [--host 0.0.0.0] [--db server/data.json] [--static dist]
+ *     直接跑（也可以用环境变量 HYW_PORT / HYW_HOST / HYW_DB / HYW_STATIC_DIR）
  *
  *   import { startScoreServer } from './server/index.mjs'
  *     嵌进别的进程里（开发服务器、桌面版都这么用），拿到的对象里有 url 和 close()
@@ -21,7 +24,8 @@
 import { createServer } from 'node:http';
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { readFile, stat } from 'node:fs/promises';
+import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -41,6 +45,30 @@ const RATE_WINDOW_MS = 10 * 60 * 1000;
 const USERNAME_RE = /^[\u4e00-\u9fa5A-Za-z0-9_-]{2,20}$/u;
 const MIN_PASSWORD = 6;
 
+/** 网页版静态文件的 MIME 表；不认识的一律按二进制发（.pez 是谱面包，客户端自己解） */
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.map': 'application/json; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.ttf': 'font/ttf',
+  '.mp3': 'audio/mpeg',
+  '.ogg': 'audio/ogg',
+  '.wav': 'audio/wav',
+  '.wasm': 'application/wasm',
+  '.pez': 'application/octet-stream',
+};
+
 // —————————————— 参数 ——————————————
 
 function argValue(name) {
@@ -54,13 +82,15 @@ function argValue(name) {
 
 /**
  * 起来一个成绩服务。
- * @param {{ port?: number, host?: string, db?: string, quiet?: boolean }} [options]
+ * @param {{ port?: number, host?: string, db?: string, quiet?: boolean, staticDir?: string }} [options]
  * @returns {Promise<{ url: string, port: number, host: string, dbPath: string, users: () => number, close: () => Promise<void> }>}
  */
 export function startScoreServer(options = {}) {
   const port = Number(options.port ?? process.env.HYW_PORT ?? 8090);
   const host = options.host ?? process.env.HYW_HOST ?? '0.0.0.0';
   const dbPath = resolve(options.db ?? process.env.HYW_DB ?? join(HERE, 'data.json'));
+  // 网页版构建产物；没有这个目录也不影响 /api
+  const staticDir = resolve(options.staticDir ?? process.env.HYW_STATIC_DIR ?? join(HERE, '..', 'dist'));
   const quiet = options.quiet === true;
 
   const log = (...args) => {
@@ -237,6 +267,100 @@ export function startScoreServer(options = {}) {
     return candidate.maxCombo > current.maxCombo;
   }
 
+  // —————————————— 网页版静态文件 ——————————————
+
+  async function statOrNull(path) {
+    try {
+      return await stat(path);
+    } catch {
+      return null;
+    }
+  }
+
+  function sendStatic(res, headOnly, status, type, body, cache) {
+    const payload = typeof body === 'string' ? Buffer.from(body) : body;
+    res.writeHead(status, {
+      'content-type': type,
+      'content-length': payload.length,
+      'cache-control': cache,
+      'access-control-allow-origin': '*',
+      'x-content-type-options': 'nosniff',
+    });
+    res.end(headOnly ? undefined : payload);
+  }
+
+  /** dist 还没构建时给的提示页；/api 照常可用 */
+  function staticMissingPage() {
+    return `<!doctype html><meta charset="utf-8"><title>hyw</title>
+<body style="font:16px/1.7 system-ui;background:#0b0d12;color:#e8eaf0;padding:40px">
+<h1>hyw 账号 / 云成绩服务</h1>
+<p>版本 ${VERSION} ・ 用户 ${data.users.length} ・ 在线会话 ${data.sessions.length}</p>
+<p>网页版还没构建：在仓库里跑 <code>npm run build:web</code>，再刷新这个页面。</p>
+<p>接口状态：<a href="/api/health" style="color:#6cf">/api/health</a></p>
+</body>`;
+  }
+
+  /**
+   * 托管 dist/ 里的网页版：/api 以外的请求都走这里，找不到文件就回退 index.html。
+   * 第三方谱面（Algebra）就算混进了 dist 也绝不下发 —— 仓库规定它不能公开。
+   */
+  async function serveStatic(req, res, url) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      sendError(res, 405, '这里只支持 GET / HEAD');
+      return;
+    }
+
+    let pathname;
+    try {
+      pathname = decodeURIComponent(url.pathname);
+    } catch {
+      sendError(res, 400, '路径编码不对');
+      return;
+    }
+
+    const rel = pathname === '/' ? '/index.html' : pathname.replace(/\\/g, '/');
+    let file = resolve(staticDir, `.${rel}`);
+    // 防目录穿越
+    if (file !== staticDir && !file.startsWith(staticDir + sep)) {
+      sendError(res, 403, '不许出去');
+      return;
+    }
+    if (/algebra/i.test(file)) {
+      sendError(res, 404, '没有这个文件');
+      return;
+    }
+
+    let info = await statOrNull(file);
+    if (!info || info.isDirectory()) {
+      // 带扩展名的按真 404 处理；不带扩展名的当单页应用的路由，回退到 index.html
+      if (!info && extname(file) !== '') {
+        sendError(res, 404, '没有这个文件');
+        return;
+      }
+      file = join(staticDir, 'index.html');
+      info = await statOrNull(file);
+    }
+
+    if (!info || !info.isFile()) {
+      const body = staticMissingPage();
+      const status = rel === '/index.html' ? 200 : 404;
+      sendStatic(res, req.method === 'HEAD', status, 'text/html; charset=utf-8', body, 'no-cache');
+      return;
+    }
+
+    let body;
+    try {
+      body = await readFile(file);
+    } catch {
+      sendError(res, 500, '读文件失败');
+      return;
+    }
+    // 打包出来的 assets 带内容哈希，可以长缓存；index.html 必须每次回源
+    const cache = rel.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache';
+    const type = MIME[extname(file).toLowerCase()] ?? 'application/octet-stream';
+    sendStatic(res, req.method === 'HEAD', 200, type, body, cache);
+  }
+
   // —————————————— 路由 ——————————————
 
   async function route(req, res, url) {
@@ -254,25 +378,8 @@ export function startScoreServer(options = {}) {
       return;
     }
 
-    if (path === '/' && method === 'GET') {
-      const body = `<!doctype html><meta charset="utf-8"><title>hyw 成绩服务</title>
-<body style="font:16px/1.7 system-ui;background:#0b0d12;color:#e8eaf0;padding:40px">
-<h1>hyw 账号 / 云成绩服务</h1>
-<p>版本 ${VERSION} ・ 用户 ${data.users.length} ・ 在线会话 ${data.sessions.length}</p>
-<p>客户端在「设置 → 服务器地址」里填这个地址（<code>http://本机地址:${port}/api</code>）。</p>
-<p>状态接口：<a href="/api/health" style="color:#6cf">/api/health</a></p>
-</body>`;
-      res.writeHead(200, {
-        'content-type': 'text/html; charset=utf-8',
-        'content-length': Buffer.byteLength(body),
-        'access-control-allow-origin': '*',
-      });
-      res.end(body);
-      return;
-    }
-
     if (!path.startsWith('/api/')) {
-      sendError(res, 404, '没有这个接口');
+      await serveStatic(req, res, url);
       return;
     }
 
@@ -472,8 +579,9 @@ if (invokedDirectly) {
   const port = Number(argValue('port') ?? process.env.HYW_PORT ?? 8090);
   const host = argValue('host') ?? process.env.HYW_HOST ?? '0.0.0.0';
   const db = argValue('db') ?? process.env.HYW_DB ?? join(HERE, 'data.json');
+  const staticDir = argValue('static') ?? process.env.HYW_STATIC_DIR ?? undefined;
 
-  startScoreServer({ port, host, db }).then((service) => {
+  startScoreServer({ port, host, db, staticDir }).then((service) => {
     for (const signal of ['SIGINT', 'SIGTERM']) {
       process.on(signal, () => {
         service.close().then(() => {

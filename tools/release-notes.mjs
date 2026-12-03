@@ -92,6 +92,8 @@ const downloads = [
   ...downloadRows.map((name) => rows[name]),
   '',
   `${howMany}只有 \`Celd\` 一张谱面（第三方的 \`Algebra\` 没进包）。`,
+  '',
+  '也可以不安装，直接用浏览器玩：**http://118.25.197.26:25565/**（网页版和安装版共用同一个账号服务）。',
 ].join('\n');
 
 const changes = section === ''

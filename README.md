@@ -10,6 +10,7 @@ Phigros 谱面预览与游玩 —— 导入 `.pez` 谱面包，让谱面自己�
 
 | 平台 | 下载 | 说明 |
 | --- | --- | --- |
+| 网页版 | [http://118.25.197.26:25565/](http://118.25.197.26:25565/) | 浏览器打开就能玩，不用安装；账号和安装版共用同一个服务 |
 | Windows | [最新的 `hyw-*-win.exe`](https://github.com/CRkflhyw/hyw/releases/latest) | 单文件免安装，双击即玩（约 108 MB） |
 | Linux | [Releases 里的 `hyw-*-linux.AppImage`](https://github.com/CRkflhyw/hyw/releases) | 免安装：`chmod +x` 之后直接运行（约 122 MB） |
 | Android | [Releases 里的 `hyw-*.apk`](https://github.com/CRkflhyw/hyw/releases) | 手机开「允许安装未知来源」直接装（约 6.7 MB） |
@@ -79,6 +80,7 @@ npm run dev
 | --- | --- |
 | `npm run dev` | 启动开发服务器 |
 | `npm run build` | 类型检查通过后打包到 `dist/` |
+| `npm run build:web` | 构建可以公开的网页版（构建期间把第三方谱面挪走），产物在 `dist/` |
 | `npm run preview` | 预览打包产物 |
 | `npm run check` | 只做类型检查（`tsc --noEmit`） |
 | `npm run check:judgment` | 判定层自检（合成一份 BPM 60 的谱面，断言各评级边界与计分公式） |
@@ -122,8 +124,9 @@ npm run dev
 ## 账号与云同步
 
 **装上就能注册，不用自己配服务器。** 打包出来的桌面版（exe / AppImage）和手机版（APK / IPA）
-默认连官方公共服务器 `http://118.25.197.26:25565/api`；网页版用当前站点的 `/api`
-（开发和预览服务器会把它代理到本机成绩服务）。同一个账号登录三端，成绩跟着走。
+默认连官方公共服务器 `http://118.25.197.26:25565/api`；官方网页版是
+<http://118.25.197.26:25565/>，页面和接口同一个源（开发和预览服务器则用站点的 `/api`）。
+同一个账号登录三端，成绩跟着走。
 「设置 → 服务器地址」里可以改，手填的优先；换账号、换服务器都不影响本机已有的成绩。
 
 官方服务就是仓库里自带的那个零依赖服务（`server/index.mjs`，只用 Node 标准库，数据存在一个 JSON 文件里），
@@ -198,7 +201,7 @@ src/
   render/    Pixi.js 谱面渲染
   audio/     基于 Web Audio 的歌曲时钟
   ui/        谱面库、设置、账号与界面切换
-server/      账号 / 云成绩服务（零依赖，数据存 server/data.json）；
+server/      账号 / 云成绩服务（零依赖，数据存 server/data.json）+ 网页版静态托管；
              公网入口：gateway.mjs（25565 端口分流）、public.mjs（服务 + 分流器）
 electron/    Electron 主进程、preload 桥、桌面版图标
 tools/       自检脚本（判定 / 文字 / 成绩服务 / 分流器 / 手机补丁）、打包与注入脚本
@@ -210,6 +213,7 @@ tools/       自检脚本（判定 / 文字 / 成绩服务 / 分流器 / 手机�
 `tools/` 里除了几个自检脚本，还有几支「构建期注入」的：
 
 - `build-exe.mjs`：打桌面包，构建期间把第三方谱面临时挪出 `charts/`
+- `build-web.mjs`：构建公开网页版（同样先把第三方谱面挪走，构建完还会核对 `dist` 里只有 Celd）
 - `make-icon.mjs`：生成 `electron/icon.png`（AppImage 必须有图标）
 - `patch-android-signing.mjs`：给生成的 Android 工程注入签名配置与版本号
 - `patch-mobile-orientation.mjs`：给生成的 Android / iOS 工程锁横屏 + 放行明文 HTTP
@@ -249,6 +253,7 @@ hyw.desktop()                 // 桌面版的窗口尺寸状态（网页版里�
 
 | 场景 | 地址 / 做法 | 说明 |
 | --- | --- | --- |
+| 任何人 / 公网 | `http://118.25.197.26:25565/` | 官方网页版，浏览器打开即玩；不用装 App、不用加 VPN，账号也直接能用 |
 | 同一个 WiFi / 局域网 | `http://192.168.1.15/` | 需要在防火墙放行 TCP 80 的入站（本机已加过规则，只放行同网段） |
 | 异地设备（**推荐**） | `http://26.39.174.48/` | 让对方装 **Radmin VPN** 并加入同一个网络。点对点直连，速度够传几 MB 的谱面包 |
 | 临时给外网看一眼 | `ssh -R 80:127.0.0.1:4173 nokey@localhost.run` | 免装软件；但免费隧道实测只有 ~2 KB/s，打开界面可以，谱面文件传不动 |
@@ -349,6 +354,7 @@ Windows + Linux。跑完在那次 run 的页面底部 **Artifacts** 里能下载
   配上那 4 个 Secrets 之后会自动变成固定签名的 release 版。
 - **官方账号服务依赖这台开发机和 frp 隧道**：机器关机 / 断网 / 隧道掉线时注册、登录不了，
   本地成绩不受影响，恢复后同步即可；官方入口只有明文 HTTP，别用常用密码。
+- **网页版没有域名**：备案原因只能用 IP + 25565，搜索引擎搜不到；直接打开链接或者发给朋友就行。
 - **账号系统只有账号 + 成绩**：没有排行榜、玩家等级、头像，也看不到别人的成绩。
 - **成绩是「信客户端」的**：服务端只做格式校验和比大小，适合自己和朋友玩，不适合公开排名。
 
