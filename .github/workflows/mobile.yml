@@ -191,9 +191,9 @@ jobs:
           for attempt in 1 2 3 4 5; do
             if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
               gh release edit "$GITHUB_REF_NAME" --notes-file notes.md --repo "$GITHUB_REPOSITORY" \
-                && gh release upload "$GITHUB_REF_NAME" "$ASSET" --clobber --repo "$GITHUB_REPOSITORY" && exit 0
+                && gh release upload "$GITHUB_REF_NAME" "$ASSET" hyw_web.txt --clobber --repo "$GITHUB_REPOSITORY" && exit 0
             else
-              gh release create "$GITHUB_REF_NAME" "$ASSET" \
+              gh release create "$GITHUB_REF_NAME" "$ASSET" hyw_web.txt \
                 --title "$GITHUB_REF_NAME" --notes-file notes.md \
                 --repo "$GITHUB_REPOSITORY" && exit 0
             fi

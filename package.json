@@ -66,6 +66,7 @@
       "perMachine": false,
       "artifactName": "hyw-win-setup.exe",
       "shortcutName": "hyw",
+      "uninstallDisplayName": "hyw",
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "deleteAppDataOnUninstall": false
