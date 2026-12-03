@@ -136,7 +136,7 @@ jobs:
           exit 1
 
   windows:
-    name: Windows 单文件 exe
+    name: Windows 安装程序
     needs: gate
     runs-on: windows-latest
     permissions:
@@ -173,8 +173,8 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: hyw-windows-exe
-          path: dist-exe/hyw-win-portable.exe
+          name: hyw-windows-setup
+          path: dist-exe/hyw-win-setup.exe
 
       - name: 发 Release（只在推 tag 时跑）
         if: github.ref_type == 'tag'
@@ -182,8 +182,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ASSET="hyw-${GITHUB_REF_NAME}-win.exe"
-          cp dist-exe/hyw-win-portable.exe "$ASSET"
+          ASSET="hyw-${GITHUB_REF_NAME}-win-setup.exe"
+          cp dist-exe/hyw-win-setup.exe "$ASSET"
           # 只出 Windows 的那种版本（四段版本号），正文里就别提手机端安装包了
           node tools/release-notes.mjs --tag "$GITHUB_REF_NAME" \
             --signed="${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}" \

@@ -1,12 +1,12 @@
 /**
- * 打包桌面版：Windows 单文件 exe、Linux AppImage。
+ * 打包桌面版：Windows 安装程序（NSIS）、Linux AppImage。
  *
  * 为什么要这个脚本而不是直接 `electron-builder`：
  * 打进包里的谱面 = 构建时 `charts/` 里的内容，而 `charts/Algebra.pez` 是第三方的、
  * 只用于本地测试（已经被 .gitignore 排除）。这里在构建期间把它临时挪出 charts/，
  * 保证包里**只有 Celd**，跑完再原样放回来。
  *
- *   npm run exe        # Windows：dist-exe/hyw-win-portable.exe
+ *   npm run exe        # Windows：dist-exe/hyw-win-setup.exe（安装程序，装出来是文件夹）
  *   npm run linux      # Linux：dist-exe/hyw-<版本>-linux.AppImage（要在 Linux 上打）
  */
 
@@ -71,7 +71,7 @@ try {
   if (TARGET === 'linux') {
     run('npx', ['electron-builder', '--linux', 'AppImage', '--publish', 'never'], MIRRORS);
   } else {
-    run('npx', ['electron-builder', '--win', 'portable', '--publish', 'never'], MIRRORS);
+    run('npx', ['electron-builder', '--win', 'nsis', '--publish', 'never'], MIRRORS);
   }
 } finally {
   restore();
@@ -80,5 +80,5 @@ try {
 console.log(
   TARGET === 'linux'
     ? '\n完成：dist-exe/ 里的 hyw-*-linux.AppImage'
-    : '\n完成：dist-exe/hyw-win-portable.exe',
+    : '\n完成：dist-exe/hyw-win-setup.exe（安装程序）',
 );

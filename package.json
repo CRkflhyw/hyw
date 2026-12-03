@@ -15,7 +15,7 @@
     "mobile:sync": "npm run build && cap sync",
     "notes": "node tools/release-notes.mjs",
     "exe": "node tools/build-exe.mjs",
-    "exe:fast": "electron-builder --win portable",
+    "exe:fast": "electron-builder --win nsis",
     "server": "node server/index.mjs",
     "public": "node server/public.mjs",
     "check:server": "node tools/server-check.mjs",
@@ -56,12 +56,19 @@
     ],
     "win": {
       "target": [
-        "portable"
+        "nsis"
       ],
       "icon": "electron/icon.png"
     },
-    "portable": {
-      "artifactName": "hyw-win-portable.exe"
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false,
+      "artifactName": "hyw-win-setup.exe",
+      "shortcutName": "hyw",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "deleteAppDataOnUninstall": false
     },
     "linux": {
       "target": [
@@ -76,7 +83,15 @@
     "extraResources": [
       {
         "from": "server",
-        "to": "server"
+        "to": "server",
+        "filter": [
+          "**/*",
+          "!data.json",
+          "!data.json.tmp",
+          "!data.json.broken-*",
+          "!public.log",
+          "!run-public.cmd"
+        ]
       }
     ]
   },

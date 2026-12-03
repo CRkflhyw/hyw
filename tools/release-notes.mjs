@@ -67,7 +67,7 @@ const wanted = String(args.get('platforms') ?? 'win,linux,apk,ipa')
   .filter((name) => name !== '');
 
 const rows = {
-  win: `| Windows | \`hyw-${tag}-win.exe\` | 单文件免安装，双击即玩（108 MB） |`,
+  win: `| Windows | \`hyw-${tag}-win-setup.exe\` | 安装程序：双击安装，可以自己选装到哪个文件夹；装完从桌面 / 开始菜单打开（约 120 MB） |`,
   linux:
     `| Linux | \`hyw-${tag}-linux.AppImage\` | 免安装：\`chmod +x\` 之后直接运行（要 FUSE；` +
     '没有的话用 `--appimage-extract` 解压出 `squashfs-root/`，跑里面的 `AppRun`） |',

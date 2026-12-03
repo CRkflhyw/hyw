@@ -11,7 +11,7 @@ Phigros 谱面预览与游玩 —— 导入 `.pez` 谱面包，让谱面自己�
 | 平台 | 下载 | 说明 |
 | --- | --- | --- |
 | 网页版 | [http://118.25.197.26:25565/](http://118.25.197.26:25565/) | 浏览器打开就能玩，不用安装；账号和安装版共用同一个服务 |
-| Windows | [最新的 `hyw-*-win.exe`](https://github.com/CRkflhyw/hyw/releases/latest) | 单文件免安装，双击即玩（约 108 MB） |
+| Windows | [最新的 `hyw-*-win-setup.exe`](https://github.com/CRkflhyw/hyw/releases/latest) | 安装程序：双击安装，可以自己选装到哪个文件夹；装完从桌面 / 开始菜单打开（约 120 MB） |
 | Linux | [Releases 里的 `hyw-*-linux.AppImage`](https://github.com/CRkflhyw/hyw/releases) | 免安装：`chmod +x` 之后直接运行（约 122 MB） |
 | Android | [Releases 里的 `hyw-*.apk`](https://github.com/CRkflhyw/hyw/releases) | 手机开「允许安装未知来源」直接装（约 6.7 MB） |
 | iPhone | 仓库根目录的 [`hyw-unsigned.ipa`](hyw-unsigned.ipa) | **未签名**，用 Sideloadly / AltStore 配自己的 Apple ID 重签后安装（免费 Apple ID 签名 7 天有效）；装了 TrollStore 的设备可以直接装（约 3.4 MB） |
@@ -90,7 +90,7 @@ npm run dev
 | `npm run check:mobile` | 手机端补丁自检（横屏 + 明文 HTTP，注入与幂等） |
 | `npm run server` | 单独起成绩服务（开发服务器会顺手起一个，一般不用手动跑） |
 | `npm run public` | 起「成绩服务 + 端口分流器」，官方公网入口用的就是它（开机计划任务也是跑这个） |
-| `npm run exe` | 打 Windows 单文件 exe（产物在 `dist-exe/`） |
+| `npm run exe` | 打 Windows 安装程序（产物在 `dist-exe/`） |
 | `npm run linux` | 打 Linux AppImage（只能在 Linux 上打） |
 | `npm run mobile:sync` | 构建网页 + 同步到 Capacitor 原生工程 |
 | `npm run notes -- --tag v3.0.2` | 在终端预览某个版本的 Release 说明 |
@@ -277,7 +277,7 @@ hyw.desktop()                 // 桌面版的窗口尺寸状态（网页版里�
 ### 本地打包
 
 ```bash
-npm run exe        # Windows：dist-exe/hyw-win-portable.exe（约 108 MB）
+npm run exe        # Windows：dist-exe/hyw-win-setup.exe（安装程序，约 120 MB）
 npm run linux      # Linux：dist-exe/hyw-<版本>-linux.AppImage（只能在 Linux 上打）
 
 npm run mobile:sync                                # 构建网页 + 同步到原生工程
@@ -304,7 +304,7 @@ Windows + Linux。跑完在那次 run 的页面底部 **Artifacts** 里能下载
 
 - `hyw-android-apk` → `app-debug.apk`，debug 签名
 - `hyw-ios-ipa` → **未签名**的 ipa，用 AltStore / Sideloadly 重签后安装；不能直接拖进 Finder
-- `hyw-windows-exe` → 单文件免安装 exe
+- `hyw-windows-setup` → 安装程序（双击安装成文件夹）
 - `hyw-linux-appimage` → AppImage
 
 两个桌面任务里有一道硬检查：把打进包的 `.pez` 列进 GitHub 注解，发现 `Algebra` 就报错退出 ——
@@ -312,7 +312,7 @@ Windows + Linux。跑完在那次 run 的页面底部 **Artifacts** 里能下载
 
 ### 版本号与 Release
 
-**推 `v*` 标签会自动发 Release**，附件名是 `hyw-<标签>-win.exe`、`-linux.AppImage`、`.apk`、
+**推 `v*` 标签会自动发 Release**，附件名是 `hyw-<标签>-win-setup.exe`、`-linux.AppImage`、`.apk`、
 `-unsigned.ipa`。`workflow_dispatch` 手动触发的构建没有 tag，只在 Artifacts 里。
 
 - **三段版本号（`v3.0.2`）= 四端都出**。
