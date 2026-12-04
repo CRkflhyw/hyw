@@ -131,10 +131,14 @@ button:hover {
   z-index: 2;
   align-items: center;
   justify-content: center;
+  overflow-y: auto;
+  padding: 16px 12px;
 }
 
 .home-inner {
   width: min(90vw, 420px);
+  /* 内容比屏幕高时贴顶并可以滚动；屏幕够高时保持居中 */
+  margin: auto;
   text-align: center;
 }
 
@@ -199,6 +203,31 @@ button:hover {
   margin-top: 34px;
   font-size: 12px;
   color: #5f708a;
+}
+
+/* 手机横屏的屏幕高度很矮（~360–430px）：首页收紧，别把标题和按钮挤出屏幕 */
+@media (max-height: 560px) {
+  .logo {
+    font-size: 44px;
+  }
+  .tagline {
+    margin-top: 0;
+    font-size: 12px;
+  }
+  .menu {
+    margin-top: 16px;
+    gap: 6px;
+  }
+  .menu-item {
+    padding: 8px 14px;
+  }
+  .menu-note {
+    display: none;
+  }
+  .footnote {
+    margin-top: 12px;
+    font-size: 11px;
+  }
 }
 
 /* —————————————— 导入谱面 —————————————— */
@@ -1473,4 +1502,47 @@ body[data-screen="chart"] #screen-chart {
   color: #9fd0ff;
   font-size: 10px;
   vertical-align: middle;
+}
+
+/* 手机横屏的矮屏：谱面详情收紧，让「开始」不用滚动也能点到 */
+@media (max-height: 560px) {
+  #screen-chart {
+    padding: 14px 12px 24px;
+  }
+  .chart-detail {
+    width: min(96vw, 860px);
+  }
+  .chart-detail-body {
+    gap: 12px;
+    padding: 10px 12px;
+  }
+  .chart-cover {
+    flex: 0 0 150px;
+    width: 150px;
+    height: 150px;
+  }
+  .chart-detail-info h3 {
+    font-size: 17px;
+  }
+  .chart-facts {
+    grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+    gap: 5px;
+    margin: 8px 0 6px;
+  }
+  .chart-facts div {
+    padding: 5px 8px;
+  }
+  .chart-facts dt {
+    font-size: 10px;
+  }
+  .chart-facts dd {
+    font-size: 12px;
+  }
+  .chart-detail-best {
+    font-size: 11px;
+    min-height: 14px;
+  }
+  .chart-detail-actions {
+    margin-top: 8px;
+  }
 }

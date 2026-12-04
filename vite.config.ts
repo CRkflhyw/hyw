@@ -89,6 +89,14 @@ export default defineConfig({
     host: true,
 
     /*
+     * 打包产物和测试用的临时文件不归开发服务器管。盯着它们只会拖垮 watcher：
+     * electron-builder 写 dist-exe、无头浏览器写 .tmp 时都触发过大量 EBUSY 文件监听错误。
+     */
+    watch: {
+      ignored: ['**/node_modules/**', '**/.git/**', '**/dist/**', '**/dist-exe/**', '**/.tmp/**'],
+    },
+
+    /*
      * Vite 会校验请求的 Host 头以防 DNS rebinding，不认识的域名直接返回
      * 「Blocked request. This host is not allowed.」。
      * 穿透用的域名要在这里列出来（以 . 开头表示连同子域名一起放行）。
