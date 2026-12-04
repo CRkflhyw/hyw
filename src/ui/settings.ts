@@ -77,8 +77,14 @@ export function saveSettings(patch: Partial<Settings> = {}): Settings {
  *
  * 设置里填的是**服务器地址**（`http://192.168.1.15:8090`），接口都挂在 `/api` 下面，
  * 所以这里统一补上；已经写了 `/api` 的也不会变成 `/api/api`。
+ *
+ * 只写了主机/端口（`192.168.1.15:8090`）时补 `http://` —— 不补的话 fetch 会把它当成
+ * 当前站点下的相对路径，结果是拿网页当接口数据，报一句看不懂的 JSON 解析错误。
  */
 export function apiBase(): string {
-  const raw = (settings.serverUrl.trim() || defaultServerUrl()).replace(/\/+$/, '');
+  let raw = (settings.serverUrl.trim() || defaultServerUrl()).replace(/\/+$/, '');
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) && !raw.startsWith('/')) {
+    raw = `http://${raw}`;
+  }
   return /\/api$/.test(raw) ? raw : `${raw}/api`;
 }

@@ -16,13 +16,13 @@ export interface TapInput {
   y: number;
   /**
    * 这次输入能不能命中滑动（Flick）音符。
-   * 键盘没有「划一下」这个动作，桌面版开了整键盘之后得让按键也能打到滑动音符，
+   * 键盘没有「划一下」这个动作，开了整键盘之后得让按键也能打到滑动音符，
    * 否则纯键盘玩到带滑动的段落就断了。
    */
   flickable?: boolean;
 }
 
-/** 桌面端默认用来代替手指的按键 */
+/** 默认用来代替手指的按键（整键盘模式下所有字母都算） */
 const TAP_KEYS = new Set(['KeyD', 'KeyF', 'KeyJ', 'KeyK']);
 /** event.code 里字母键长这样 */
 const LETTER_KEY = /^Key[A-Z]$/;
@@ -36,12 +36,12 @@ export class InputTracker {
   private disposed = false;
 
   /**
-   * 把整个键盘的字母都当点按用（桌面版打开）。
+   * 把整个键盘的字母都当点按用（所有版本默认打开）。
    *
    * 一只手能盖住的范围比 D F J K 大得多，打高难谱更顺手；代价是 R 也不再是
    * 「从头重来」—— 那一整套字母都在点按时，误触一下就把整首重开太伤了，重来走暂停菜单。
    */
-  fullKeyboard = false;
+  fullKeyboard = true;
 
   /** 累计收到的输入事件数。用于调试和自动化验证「事件真的接上了」。 */
   received = 0;

@@ -21,7 +21,6 @@ import { PlaySession } from './game/session';
 import { account, ApiError } from './net/api';
 import { ChartRenderer } from './render/renderer';
 import { chartLibrary } from './ui/chartLibrary';
-import { isDesktopApp } from './ui/platform';
 import { apiBase, defaultServerUrl, saveSettings, settings } from './ui/settings';
 import { chartStorageHint, listSavedCharts, normalizeName, removeSavedChart, saveChart } from './ui/chartStore';
 import { desktopCharts, desktopWindow, type WindowSizeState } from './ui/desktop';
@@ -86,10 +85,24 @@ const session = new PlaySession();
 /** 当前谱面时间：歌曲时间扣掉谱面自己的 offset */
 const chartSeconds = (): number => (chart ? clock.seconds - chart.meta.offset : 0);
 
+/**
+ * 一首歌什么时候算打完（clock.seconds 坐标）。
+ *
+ * 用谱面的最后事件而不是音频长度：很多谱面只映射了歌曲的一段，音频后面还有几十秒尾奏，
+ * 按音频算的话打完最后一个音符要干等很久才出结算。加 0.6 秒尾巴，最后一个音符的
+ * 判定和特效不会被切掉；只有空谱（没有时长）才退回音频长度。
+ */
+function songEndSeconds(): number {
+  if (!chart) return 0;
+  const chartEnd = chart.durationSeconds + chart.meta.offset;
+  return chartEnd > 0.5 ? chartEnd + 0.6 : clock.duration;
+}
+
 // 输入挂到 canvas 上，点界面按钮就不会被当成音符输入
 const input = new InputTracker(app.canvas, chartSeconds);
-// 桌面版（打包的 exe）把整个键盘的字母都当点按用，一只手能盖的范围大得多
-input.fullKeyboard = isDesktopApp();
+// 所有平台都把整个键盘的字母当点按用：一只手能盖的范围比 D F J K 大得多，
+// 而且 R 也变成普通点按键，不会再在打歌时误触重开（重来走暂停菜单）
+input.fullKeyboard = true;
 
 const infoEl = $('info');
 
@@ -590,7 +603,7 @@ async function resumeGame(): Promise<void> {
   paused = false;
   $('pause-overlay').hidden = true;
   await clock.resume();
-  const end = clock.duration || chart.durationSeconds;
+  const end = songEndSeconds();
   if (clock.seconds >= end - 0.05) {
     // 打完之后再按继续就从头来
     clock.seek(0);
@@ -814,7 +827,14 @@ async function testServer(): Promise<void> {
   try {
     const res = await fetch(`${apiBase()}/health`, { signal: AbortSignal.timeout(6000) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = (await res.json()) as { version?: string; users?: number };
+    const text = await res.text();
+    let data: { version?: string; users?: number };
+    try {
+      data = JSON.parse(text) as { version?: string; users?: number };
+    } catch {
+      // 多半是地址指向了网页服务器（SPA 兜底会回 HTML），说清楚比丢一句解析错误强
+      throw new Error(`拿到的不是接口数据（${apiBase()}）—— 确认地址指向成绩服务，别指向网页`);
+    }
     el.textContent = `连上了：服务版本 ${data.version ?? '?'}，服务器上有 ${data.users ?? 0} 个账号。`;
   } catch (err) {
     el.textContent = `连不上：${err instanceof Error ? err.message : String(err)}`;
@@ -1108,12 +1128,8 @@ window.addEventListener('keydown', (event) => {
     return;
   }
   if (screen !== 'play') return;
-  // 整键盘模式下 R 也是一个点按键，不再当「从头重来」（打歌时误触太致命）
-  if (event.key === 'r' && !input.fullKeyboard) {
-    restartSession();
-    clock.seek(0);
-    void resumeGame();
-  } else if (event.key === 'Escape') {
+  // R 现在是普通的点按键（整个键盘都参与判定），重来走暂停菜单
+  if (event.key === 'Escape') {
     // Esc 只管暂停 / 继续：打歌时误触一下就把整首丢掉太伤了，
     // 回主菜单改成必须点暂停菜单里的「返回主菜单」
     if (clock.isPlaying) pauseGame();
@@ -1147,10 +1163,10 @@ app.ticker.add(() => {
 
   renderer.render(chart, seconds, playMode ? session : undefined);
 
-  // 一首歌放完了就出结算（观赏模式不出）
+  // 一首歌放完了就出结算（观赏模式不出）；按谱面结束算，不等音频尾奏
   if (playMode && clock.isPlaying && !resultShown) {
-    const duration = clock.duration || chart.durationSeconds;
-    if (duration > 0 && clock.seconds >= duration - 0.05) finishSong();
+    const end = songEndSeconds();
+    if (end > 0 && clock.seconds >= end) finishSong();
   }
 
   const now = performance.now();
@@ -1293,7 +1309,7 @@ window.hyw = {
   finish(): void {
     if (!chart) return;
     resultShown = false;
-    clock.seek(clock.duration || chart.durationSeconds);
+    clock.seek(songEndSeconds());
     renderGameHud(true);
     finishSong();
   },
