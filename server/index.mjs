@@ -31,7 +31,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 /** 客户端版本，/api/health 报出去，方便手机端确认连的是不是同一台服务器 */
-const VERSION = '3.0.4';
+const VERSION = '3.0.6';
 /** 登录有效期 */
 const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 /** 请求体上限：成绩对象只有几百字节，64KB 已经很宽松 */
@@ -42,7 +42,12 @@ const LOGIN_MAX = 30;
 const REGISTER_MAX = 60;
 const RATE_WINDOW_MS = 10 * 60 * 1000;
 
-const USERNAME_RE = /^[\u4e00-\u9fa5A-Za-z0-9_-]{2,20}$/u;
+/**
+ * 邮箱就是账号名：允许常见的 local-part 字符和域名，不追求 RFC 的边角情况。
+ * 不做邮箱验证（不发验证码），只是把邮箱当作不会重名的登录名。
+ */
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const MAX_EMAIL = 254;
 const MIN_PASSWORD = 6;
 
 /** 网页版静态文件的 MIME 表；不认识的一律按二进制发（.pez 是谱面包，客户端自己解） */
@@ -152,8 +157,32 @@ export function startScoreServer(options = {}) {
     return data.users.find((u) => u.id === session.userId) ?? null;
   }
 
+  /** 邮箱统一小写存储；非字符串按空串处理 */
+  function normalizeEmail(value) {
+    return typeof value === 'string' ? value.trim().toLowerCase() : '';
+  }
+
+  /** 登录既认新邮箱，也认老账号的用户名（老数据没有 email 字段） */
+  function findUserByIdentifier(value) {
+    const identifier = typeof value === 'string' ? value.trim() : '';
+    if (identifier === '') return null;
+    const lowered = identifier.toLowerCase();
+    const byEmail = data.users.find(
+      (u) => typeof u.email === 'string' && u.email.toLowerCase() === lowered,
+    );
+    if (byEmail) return byEmail;
+    // 只有老账号才有 username；保持以前的区分大小写
+    return data.users.find((u) => typeof u.username === 'string' && u.username === identifier) ?? null;
+  }
+
   function publicUser(user) {
-    return { id: user.id, username: user.username, createdAt: user.createdAt };
+    // username 留给还没升级的老客户端：新账号显示邮箱，老账号显示原来的用户名
+    return {
+      id: user.id,
+      email: user.email ?? null,
+      username: user.email ?? user.username ?? null,
+      createdAt: user.createdAt,
+    };
   }
 
   // —————————————— HTTP 工具 ——————————————
@@ -401,25 +430,27 @@ export function startScoreServer(options = {}) {
         return;
       }
       const body = await readJson(req);
-      const username = typeof body.username === 'string' ? body.username.trim() : '';
+      // 老客户端的输入框字段叫 username：也接住，让它把邮箱填进去就能注册
+      const rawEmail = typeof body.email === 'string' ? body.email : body.username;
+      const email = normalizeEmail(rawEmail);
       const password = typeof body.password === 'string' ? body.password : '';
-      if (!USERNAME_RE.test(username)) {
-        sendError(res, 400, '用户名要 2~20 个字符，只能用中文、字母、数字、下划线、短横线');
+      if (!EMAIL_RE.test(email) || email.length > MAX_EMAIL) {
+        sendError(res, 400, '注册要用邮箱（例如 name@example.com）');
         return;
       }
       if (password.length < MIN_PASSWORD) {
         sendError(res, 400, `密码至少 ${MIN_PASSWORD} 个字符`);
         return;
       }
-      if (data.users.some((u) => u.username === username)) {
-        sendError(res, 409, '用户名已被占用');
+      if (data.users.some((u) => normalizeEmail(u.email) === email)) {
+        sendError(res, 409, '这个邮箱已经注册过了');
         return;
       }
 
       const salt = randomBytes(16).toString('hex');
       const user = {
         id: `u_${randomBytes(6).toString('hex')}`,
-        username,
+        email,
         salt,
         hash: hashPassword(password, salt),
         createdAt: Date.now(),
@@ -434,17 +465,19 @@ export function startScoreServer(options = {}) {
 
     if (segments[0] === 'login' && segments.length === 1 && method === 'POST') {
       const body = await readJson(req);
-      const username = typeof body.username === 'string' ? body.username.trim() : '';
+      // 新客户端发 email，老客户端发 username；两个都接
+      const rawIdentifier = typeof body.email === 'string' ? body.email : body.username;
+      const identifier = typeof rawIdentifier === 'string' ? rawIdentifier.trim() : '';
       const password = typeof body.password === 'string' ? body.password : '';
-      // 按「IP + 用户名」限：隧道后面所有玩家共用一个 IP，不分用户名会互相挤占
-      if (rateLimited(`login|${clientIp(req)}|${username.toLowerCase()}`, LOGIN_MAX)) {
+      // 按「IP + 登录名」限：隧道后面所有玩家共用一个 IP，不分账号会互相挤占
+      if (rateLimited(`login|${clientIp(req)}|${identifier.toLowerCase()}`, LOGIN_MAX)) {
         sendError(res, 429, '尝试太频繁，稍后再试');
         return;
       }
-      const user = data.users.find((u) => u.username === username);
-      // 用户名不存在和密码不对返回同一句话，不告诉别人这个名字有没有被占用
+      const user = findUserByIdentifier(identifier);
+      // 账号不存在和密码不对返回同一句话，不告诉别人这个邮箱有没有注册过
       if (!user || !verifyPassword(password, user)) {
-        sendError(res, 401, '用户名或密码不对');
+        sendError(res, 401, '邮箱或密码不对');
         return;
       }
       const token = createSession(user.id);
@@ -461,6 +494,33 @@ export function startScoreServer(options = {}) {
       return;
     }
     const myScores = (data.scores[user.id] ??= {});
+
+    // 老账号把邮箱绑上（新账号也可以用它换邮箱）；改登录名要密码确认
+    if (segments[0] === 'account' && segments[1] === 'email' && segments.length === 2 && method === 'POST') {
+      if (rateLimited(`bind|${clientIp(req)}|${user.id}`, LOGIN_MAX)) {
+        sendError(res, 429, '尝试太频繁，稍后再试');
+        return;
+      }
+      const body = await readJson(req);
+      const email = normalizeEmail(body.email);
+      const password = typeof body.password === 'string' ? body.password : '';
+      if (!EMAIL_RE.test(email) || email.length > MAX_EMAIL) {
+        sendError(res, 400, '邮箱格式不对（例如 name@example.com）');
+        return;
+      }
+      if (!verifyPassword(password, user)) {
+        sendError(res, 401, '密码不对');
+        return;
+      }
+      if (data.users.some((u) => u.id !== user.id && normalizeEmail(u.email) === email)) {
+        sendError(res, 409, '这个邮箱已经注册过了');
+        return;
+      }
+      user.email = email;
+      saveData();
+      send(res, 200, { user: publicUser(user) });
+      return;
+    }
 
     if (segments[0] === 'logout' && segments.length === 1 && method === 'POST') {
       data.sessions = data.sessions.filter((s) => s.token !== token);

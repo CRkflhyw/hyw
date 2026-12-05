@@ -1156,6 +1156,13 @@ body.dragging::after {
   margin-bottom: 4px;
 }
 
+/* 老账号的「绑定邮箱」块，和上面的登录信息隔开 */
+#account-bind {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(140, 170, 220, 0.14);
+}
+
 /* 结算页 */
 .result-inner {
   width: min(94vw, 560px);

@@ -361,7 +361,7 @@
             <button id="tab-register" class="tab" type="button">注册</button>
           </div>
           <form id="account-form" class="account-form" autocomplete="on">
-            <label>用户名<input id="account-username" type="text" autocomplete="username" /></label>
+            <label><span id="account-identifier-label">邮箱（旧账号可填用户名）</span><input id="account-email" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" /></label>
             <label>密码<input id="account-password" type="password" autocomplete="current-password" /></label>
             <button id="account-submit" class="button-like" type="submit">登录</button>
           </form>
@@ -376,6 +376,15 @@
             <button id="account-logout" class="ghost" type="button">登出</button>
           </div>
           <p id="account-status" class="setting-note"></p>
+          <div id="account-bind" hidden>
+            <p class="setting-note">这是旧的用户名账号；绑定邮箱后就可以用邮箱登录，成绩不变。</p>
+            <form id="account-bind-form" class="account-form" autocomplete="on">
+              <label>邮箱<input id="account-bind-email" type="text" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" /></label>
+              <label>密码<input id="account-bind-password" type="password" autocomplete="current-password" /></label>
+              <button id="account-bind-submit" class="button-like" type="submit">绑定邮箱</button>
+            </form>
+            <p id="account-bind-message" class="account-message"></p>
+          </div>
         </div>
       </div>
     </section>

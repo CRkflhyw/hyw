@@ -764,7 +764,7 @@ function refreshSettingsUi(): void {
   $<HTMLInputElement>('server-url').value = settings.serverUrl;
   $('account-server').textContent = apiBase();
   $('settings-account-note').textContent = account.loggedIn
-    ? `已登录：${account.user?.username}。成绩会同步到 ${apiBase()}，三端（电脑 / 手机 / 网页）互通。`
+    ? `已登录：${accountLabel()}。成绩会同步到 ${apiBase()}，三端（电脑 / 手机 / 网页）互通。`
     : `未登录。登录后成绩存在服务器上，三端互通；不登录也能玩，成绩只存本机。服务器：${apiBase()}`;
 }
 
@@ -911,11 +911,19 @@ async function initWindowSizeSettings(): Promise<void> {
 
 let accountMode: 'login' | 'register' = 'login';
 
+/** 显示用的登录名：新账号是邮箱；还没绑邮箱的老账号显示原来的用户名 */
+function accountLabel(): string {
+  return account.user?.email ?? account.user?.username ?? '';
+}
+
 function setAccountMode(mode: 'login' | 'register'): void {
   accountMode = mode;
   $('tab-login').classList.toggle('active', mode === 'login');
   $('tab-register').classList.toggle('active', mode === 'register');
   $('account-submit').textContent = mode === 'login' ? '登录' : '注册';
+  $('account-identifier-label').textContent =
+    mode === 'login' ? '邮箱（旧账号可填用户名）' : '邮箱';
+  $<HTMLInputElement>('account-email').autocomplete = mode === 'login' ? 'username' : 'email';
   $<HTMLInputElement>('account-password').autocomplete =
     mode === 'login' ? 'current-password' : 'new-password';
   setAccountMessage('');
@@ -931,13 +939,17 @@ function refreshAccountUi(): void {
   $('account-logged-out').hidden = account.loggedIn;
   $('account-logged-in').hidden = !account.loggedIn;
   $('account-server').textContent = apiBase();
-  if (account.loggedIn) $('account-name').textContent = account.user?.username ?? '';
+  if (account.loggedIn) $('account-name').textContent = accountLabel();
+  // 只有还没绑邮箱的老账号才显示绑定表单
+  const canBind = account.loggedIn && !account.user?.email;
+  $('account-bind').hidden = !canBind;
+  if (!canBind) setBindMessage('');
   refreshSettingsUi();
 }
 
 /** 首页那个「账号」入口和设置里的提示跟着登录状态走 */
 function updateAccountUi(): void {
-  $('go-account-quick').textContent = account.loggedIn ? `账号：${account.user?.username}` : '账号';
+  $('go-account-quick').textContent = account.loggedIn ? `账号：${accountLabel()}` : '账号';
 }
 
 $('tab-login').addEventListener('click', () => setAccountMode('login'));
@@ -949,17 +961,21 @@ $('account-form').addEventListener('submit', (event) => {
 });
 
 async function submitAccount(): Promise<void> {
-  const username = $<HTMLInputElement>('account-username').value.trim();
+  const identifier = $<HTMLInputElement>('account-email').value.trim();
   const password = $<HTMLInputElement>('account-password').value;
   const action = accountMode === 'login' ? '登录' : '注册';
-  if (username === '' || password === '') {
-    setAccountMessage('用户名和密码都要填。');
+  if (identifier === '' || password === '') {
+    setAccountMessage(accountMode === 'login' ? '邮箱（或旧用户名）和密码都要填。' : '邮箱和密码都要填。');
+    return;
+  }
+  if (accountMode === 'register' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(identifier)) {
+    setAccountMessage('注册要填邮箱，例如 name@example.com。');
     return;
   }
   setAccountMessage(`正在${action}…`, 'ok');
   try {
-    if (accountMode === 'login') await account.login(username, password);
-    else await account.register(username, password);
+    if (accountMode === 'login') await account.login(identifier, password);
+    else await account.register(identifier, password);
     setAccountMessage(`${action}成功，正在同步成绩…`, 'ok');
     const summary = await syncScores();
     setAccountMessage(`${action}成功，${summary}`, 'ok');
@@ -968,6 +984,38 @@ async function submitAccount(): Promise<void> {
   } catch (err) {
     const message = err instanceof ApiError ? err.message : err instanceof Error ? err.message : String(err);
     setAccountMessage(`${action}失败：${message}`);
+  }
+}
+
+function setBindMessage(text: string, kind: 'error' | 'ok' = 'error'): void {
+  const el = $('account-bind-message');
+  el.textContent = text;
+  el.dataset.kind = kind;
+}
+
+$('account-bind-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  void submitBindEmail();
+});
+
+async function submitBindEmail(): Promise<void> {
+  const email = $<HTMLInputElement>('account-bind-email').value.trim();
+  const password = $<HTMLInputElement>('account-bind-password').value;
+  if (email === '' || password === '') {
+    setBindMessage('邮箱和密码都要填。');
+    return;
+  }
+  setBindMessage('正在绑定…', 'ok');
+  try {
+    await account.bindEmail(email, password);
+    refreshAccountUi();
+    updateAccountUi();
+    $('account-status').textContent = '邮箱绑定成功，以后可以用邮箱登录。';
+    $<HTMLInputElement>('account-bind-email').value = '';
+    $<HTMLInputElement>('account-bind-password').value = '';
+  } catch (err) {
+    const message = err instanceof ApiError ? err.message : err instanceof Error ? err.message : String(err);
+    setBindMessage(`绑定失败：${message}`);
   }
 }
 

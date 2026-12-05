@@ -15,7 +15,10 @@ const TOKEN_KEY = 'hyw.token';
 
 export interface AccountUser {
   id: string;
-  username: string;
+  /** 新账号的登录邮箱；老服务器或老账号绑定前可能没有 */
+  email?: string | null;
+  /** 兼容字段：新服务器会把它填成邮箱，老服务器返回的是用户名 */
+  username?: string | null;
   createdAt: number;
 }
 
@@ -128,23 +131,37 @@ export class AccountSession {
     return payload as T;
   }
 
-  async register(username: string, password: string): Promise<AccountUser> {
+  async register(email: string, password: string): Promise<AccountUser> {
     const res = await this.request<{ token: string; user: AccountUser }>('/register', {
       method: 'POST',
-      body: JSON.stringify({ username, password }),
+      // 同时带 username：老服务端只认这个字段名
+      body: JSON.stringify({ email, username: email, password }),
     });
     this.user = res.user;
     this.store(res.token);
     return res.user;
   }
 
-  async login(username: string, password: string): Promise<AccountUser> {
+  async login(identifier: string, password: string): Promise<AccountUser> {
     const res = await this.request<{ token: string; user: AccountUser }>('/login', {
       method: 'POST',
-      body: JSON.stringify({ username, password }),
+      // identifier 可能是邮箱，也可能是老账号的用户名；两个字段一起发给新旧服务端
+      body: JSON.stringify({ email: identifier, username: identifier, password }),
     });
     this.user = res.user;
     this.store(res.token);
+    return res.user;
+  }
+
+  /** 老账号绑定邮箱（新账号也可以用它换邮箱），需要密码确认 */
+  async bindEmail(email: string, password: string): Promise<AccountUser> {
+    const res = await this.request<{ user: AccountUser }>(
+      '/account/email',
+      { method: 'POST', body: JSON.stringify({ email, password }) },
+      true,
+    );
+    this.user = res.user;
+    this.onChange?.();
     return res.user;
   }
 
