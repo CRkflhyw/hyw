@@ -1,0 +1,4 @@
+{$HYW_DOMAIN} {
+	encode gzip
+	reverse_proxy hyw:8090
+}

@@ -181,6 +181,10 @@ Unregister-ScheduledTask -TaskName hyw-public-server, hyw-frp-tunnel -Confirm:$f
 - 登录状态（token）只存在本机；服务器连不上时同步会失败并提示，**本机成绩不受影响**。
 - 目前只有「账号 + 成绩」这一层：没有排行榜、玩家等级、头像，账号之间互相看不见对方的成绩。
 
+**不用 frp 的公网部署**：把网页 + 账号服务整体放到公网服务器（Docker 或 systemd），
+玩家直接打开服务器地址；步骤见 [`deploy/README.md`](deploy/README.md)。网页和 API 同源，
+桌面 / 手机端把「设置 → 服务器地址」改成新域名即可。
+
 ### 发信配置（密码找回）
 
 找回密码需要服务器能发邮件。复制 `server/mail.example.json` 为 `server/mail.json`，填上 SMTP 信息

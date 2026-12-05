@@ -1,0 +1,13 @@
+node_modules
+.git
+.tmp
+dist-exe
+android
+ios
+charts
+server/data.json
+server/data.db
+server/data.db-*
+server/mail.json
+server/public.log
+server/*.log
