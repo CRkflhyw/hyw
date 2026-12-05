@@ -239,7 +239,8 @@ async function main() {
       scoreService = await startScoreServer({
         port: Number(process.env.HYW_API_PORT ?? 8090),
         host: '127.0.0.1',
-        db: join(app.getPath('userData'), 'scores.json'),
+        // SQLite；旁边的旧 scores.json 首次启动会自动导入
+        db: join(app.getPath('userData'), 'scores.db'),
         quiet: true,
       });
       console.log(`本机成绩服务：${scoreService.url}`);

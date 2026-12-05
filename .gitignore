@@ -12,8 +12,13 @@ android/
 ios/
 
 # 成绩服务的数据库（运行时数据，里面是账号和成绩）
+server/data.db
+server/data.db-*
 server/data.json
 server/data.json.tmp
+server/data.json.broken-*
+# SMTP 凭据（模板见 server/mail.example.json）
+server/mail.json
 
 # 公网服务的常驻日志（计划任务用 server/run-public.cmd 拉起）
 server/public.log

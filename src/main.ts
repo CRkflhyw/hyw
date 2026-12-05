@@ -923,6 +923,7 @@ function setAccountMode(mode: 'login' | 'register'): void {
   $('account-submit').textContent = mode === 'login' ? '登录' : '注册';
   $('account-identifier-label').textContent =
     mode === 'login' ? '邮箱（旧账号可填用户名）' : '邮箱';
+  $('account-forgot').hidden = mode !== 'login';
   $<HTMLInputElement>('account-email').autocomplete = mode === 'login' ? 'username' : 'email';
   $<HTMLInputElement>('account-password').autocomplete =
     mode === 'login' ? 'current-password' : 'new-password';
@@ -987,6 +988,90 @@ async function submitAccount(): Promise<void> {
   }
 }
 
+function setResetMessage(text: string, kind: 'error' | 'ok' = 'error'): void {
+  const el = $('reset-message');
+  el.textContent = text;
+  el.dataset.kind = kind;
+}
+
+function showReset(on: boolean): void {
+  $('account-tabs').hidden = on;
+  $('account-form').hidden = on;
+  $('account-forgot').hidden = on || accountMode !== 'login';
+  $('account-reset').hidden = !on;
+  if (on) {
+    $<HTMLInputElement>('reset-email').value = $<HTMLInputElement>('account-email').value.trim();
+    $<HTMLInputElement>('reset-code').value = '';
+    $<HTMLInputElement>('reset-password').value = '';
+    setResetMessage('');
+    $<HTMLInputElement>('reset-email').focus();
+  } else {
+    setResetMessage('');
+    if (accountMode === 'login') $<HTMLInputElement>('account-email').focus();
+  }
+}
+
+$('account-forgot').addEventListener('click', () => {
+  setAccountMode('login');
+  showReset(true);
+});
+
+$('reset-cancel').addEventListener('click', () => showReset(false));
+
+$('reset-send').addEventListener('click', () => {
+  void sendResetCode();
+});
+
+$('account-reset-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  void resetPassword();
+});
+
+async function sendResetCode(): Promise<void> {
+  const email = $<HTMLInputElement>('reset-email').value.trim();
+  if (email === '') {
+    setResetMessage('先填注册邮箱。');
+    return;
+  }
+  setResetMessage('正在发送…', 'ok');
+  try {
+    setResetMessage(await account.forgotPassword(email), 'ok');
+  } catch (err) {
+    const message = err instanceof ApiError ? err.message : err instanceof Error ? err.message : String(err);
+    setResetMessage(`发送失败：${message}`);
+  }
+}
+
+async function resetPassword(): Promise<void> {
+  const email = $<HTMLInputElement>('reset-email').value.trim();
+  const code = $<HTMLInputElement>('reset-code').value.trim();
+  const password = $<HTMLInputElement>('reset-password').value;
+  if (email === '' || code === '' || password === '') {
+    setResetMessage('邮箱、验证码和新密码都要填。');
+    return;
+  }
+  if (!/^\d{6}$/.test(code)) {
+    setResetMessage('验证码是 6 位数字。');
+    return;
+  }
+  if (password.length < 6) {
+    setResetMessage('新密码至少 6 个字符。');
+    return;
+  }
+  setResetMessage('正在重置…', 'ok');
+  try {
+    const message = await account.resetPassword(email, code, password);
+    setAccountMode('login');
+    showReset(false);
+    $<HTMLInputElement>('account-email').value = email;
+    $<HTMLInputElement>('account-password').value = '';
+    setAccountMessage(message, 'ok');
+  } catch (err) {
+    const text = err instanceof ApiError ? err.message : err instanceof Error ? err.message : String(err);
+    setResetMessage(`重置失败：${text}`);
+  }
+}
+
 function setBindMessage(text: string, kind: 'error' | 'ok' = 'error'): void {
   const el = $('account-bind-message');
   el.textContent = text;
@@ -1034,6 +1119,7 @@ $('account-sync').addEventListener('click', () => {
 $('account-logout').addEventListener('click', () => {
   void (async () => {
     await account.logout();
+    showReset(false);
     setAccountMessage('已登出。本机成绩还在，重新登录后可以再同步。', 'ok');
     refreshAccountUi();
     updateAccountUi();

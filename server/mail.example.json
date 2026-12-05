@@ -1,0 +1,8 @@
+{
+  "host": "smtp.qq.com",
+  "port": 465,
+  "secure": true,
+  "user": "your@qq.com",
+  "pass": "邮箱的授权码（不是登录密码）",
+  "from": "your@qq.com"
+}

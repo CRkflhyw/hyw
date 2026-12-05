@@ -165,6 +165,24 @@ export class AccountSession {
     return res.user;
   }
 
+  /** 发重置验证码；服务器不区分邮箱是否存在，回复同一句话 */
+  async forgotPassword(email: string): Promise<string> {
+    const res = await this.request<{ message?: string }>('/password/forgot', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+    return res.message ?? '如果这个邮箱注册过，验证码已经发到邮箱里了。';
+  }
+
+  /** 用邮箱 + 验证码 + 新密码重置；成功后所有旧登录态都会失效 */
+  async resetPassword(email: string, code: string, password: string): Promise<string> {
+    const res = await this.request<{ message?: string }>('/password/reset', {
+      method: 'POST',
+      body: JSON.stringify({ email, code, password }),
+    });
+    return res.message ?? '密码已重置，请用新密码登录。';
+  }
+
   async logout(): Promise<void> {
     if (this.token) {
       try {

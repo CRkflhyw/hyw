@@ -1163,6 +1163,16 @@ body.dragging::after {
   border-top: 1px solid rgba(140, 170, 220, 0.14);
 }
 
+#account-forgot {
+  margin-top: 8px;
+}
+
+#account-reset {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(140, 170, 220, 0.14);
+}
+
 /* 结算页 */
 .result-inner {
   width: min(94vw, 560px);

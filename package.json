@@ -19,6 +19,7 @@
     "server": "node server/index.mjs",
     "public": "node server/public.mjs",
     "check:server": "node tools/server-check.mjs",
+    "check:mail": "node tools/mail-check.mjs",
     "check:gateway": "node tools/gateway-check.mjs",
     "check:mobile": "node tools/mobile-patch-check.mjs",
     "linux": "node tools/build-exe.mjs --linux"
@@ -90,6 +91,9 @@
           "!data.json",
           "!data.json.tmp",
           "!data.json.broken-*",
+          "!data.db",
+          "!data.db-*",
+          "!mail.json",
           "!public.log",
           "!run-public.cmd"
         ]

@@ -356,7 +356,7 @@
         </header>
 
         <div id="account-logged-out">
-          <div class="account-tabs">
+          <div id="account-tabs" class="account-tabs">
             <button id="tab-login" class="tab active" type="button">登录</button>
             <button id="tab-register" class="tab" type="button">注册</button>
           </div>
@@ -365,7 +365,22 @@
             <label>密码<input id="account-password" type="password" autocomplete="current-password" /></label>
             <button id="account-submit" class="button-like" type="submit">登录</button>
           </form>
+          <button id="account-forgot" class="ghost small" type="button">忘记密码？</button>
           <p id="account-message" class="account-message"></p>
+          <div id="account-reset" hidden>
+            <p class="setting-note">输入注册邮箱，收到验证码后设置新密码；老账号要先在登录后的账号页绑定邮箱。</p>
+            <form id="account-reset-form" class="account-form" autocomplete="on">
+              <label>邮箱<input id="reset-email" type="text" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" /></label>
+              <div class="setting-actions">
+                <button id="reset-send" class="ghost" type="button">发送验证码</button>
+              </div>
+              <label>验证码<input id="reset-code" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" /></label>
+              <label>新密码<input id="reset-password" type="password" autocomplete="new-password" /></label>
+              <button class="button-like" type="submit">重置密码</button>
+              <button id="reset-cancel" class="ghost" type="button">返回登录</button>
+            </form>
+            <p id="reset-message" class="account-message"></p>
+          </div>
           <p class="setting-note">服务器：<span id="account-server"></span></p>
         </div>
 

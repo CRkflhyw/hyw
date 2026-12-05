@@ -12,16 +12,20 @@
  */
 import { randomBytes, scryptSync } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const WORK = mkdtempSync(join(tmpdir(), 'hyw-server-check-'));
-const DB = join(WORK, 'data.json');
+const DB = join(WORK, 'data.db');
+const LEGACY_JSON = join(WORK, 'data.json');
 const PORT = 18090 + Math.floor(Math.random() * 500);
 const BASE = `http://127.0.0.1:${PORT}/api`;
+
+let serverOutput = '';
 
 let passed = 0;
 let failed = 0;
@@ -36,11 +40,25 @@ function check(ok, label, detail) {
   }
 }
 
-// 先造一条「旧版账号」数据：只有 username，没有 email
+// 先造一条「旧版账号」数据：只有 username，没有 email，但带着会话和成绩
 const LEGACY = { id: 'u_legacy000001', username: '老用户', password: 'legacy-pass' };
+const LEGACY_TOKEN = 'a'.repeat(64);
+const LEGACY_CHART = 'Celd :: IN 15';
+const LEGACY_SCORE = {
+  score: 777777,
+  accuracy: 0.9123,
+  rank: 'A',
+  maxCombo: 200,
+  perfect: 180,
+  good: 15,
+  miss: 5,
+  total: 200,
+  source: 'Celd',
+  playedAt: Date.now(),
+};
 const legacySalt = randomBytes(16).toString('hex');
 writeFileSync(
-  DB,
+  LEGACY_JSON,
   JSON.stringify(
     {
       version: 1,
@@ -53,8 +71,15 @@ writeFileSync(
           createdAt: Date.now(),
         },
       ],
-      sessions: [],
-      scores: { [LEGACY.id]: {} },
+      sessions: [
+        {
+          token: LEGACY_TOKEN,
+          userId: LEGACY.id,
+          createdAt: Date.now(),
+          expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
+        },
+      ],
+      scores: { [LEGACY.id]: { [LEGACY_CHART]: LEGACY_SCORE } },
     },
     null,
     2,
@@ -64,18 +89,37 @@ writeFileSync(
 function startServer() {
   const child = spawn(process.execPath, [join(ROOT, 'server', 'index.mjs'), '--port', String(PORT), '--db', DB], {
     stdio: ['ignore', 'pipe', 'pipe'],
+    // 本地自检不发真邮件；服务端会把验证码打到日志里
+    env: { ...process.env, HYW_MAIL_DEV: '1' },
   });
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('服务 10 秒内没起来')), 10000);
+    let settled = false;
     child.stdout.on('data', (chunk) => {
-      if (String(chunk).includes('已启动')) {
+      serverOutput += String(chunk);
+      if (!settled && serverOutput.includes('已启动')) {
+        settled = true;
         clearTimeout(timer);
         resolve(child);
       }
     });
     child.stderr.on('data', (chunk) => process.stderr.write(`[server] ${chunk}`));
-    child.on('exit', (code) => reject(new Error(`服务提前退出，退出码 ${code}`)));
+    child.on('exit', (code) => {
+      if (!settled) reject(new Error(`服务提前退出，退出码 ${code}`));
+    });
   });
+}
+
+/** 从 dev 邮件日志里取验证码 */
+async function waitForResetCode(email) {
+  const escaped = email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(`\\[mail-dev\\] ${escaped} 的重置验证码：(\\d{6})`);
+  for (let i = 0; i < 100; i++) {
+    const match = serverOutput.match(pattern);
+    if (match) return match[1];
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error('没有等到重置验证码');
 }
 
 async function api(path, { method = 'GET', token, body, headers = {} } = {}) {
@@ -117,6 +161,16 @@ try {
   // 1 — 健康检查
   const health = await api('/health');
   check(health.status === 200 && health.data?.ok === true, '/api/health 返回 ok', JSON.stringify(health.data));
+
+  // 1.5 — 旧 JSON 里的账号、会话、成绩都迁移进 SQLite
+  const migrated = await api('/me', { token: LEGACY_TOKEN });
+  check(
+    migrated.status === 200 &&
+      migrated.data?.user?.username === LEGACY.username &&
+      migrated.data?.scores?.[LEGACY_CHART]?.score === LEGACY_SCORE.score,
+    '旧 JSON 的会话和成绩迁移成功',
+    JSON.stringify({ user: migrated.data?.user, score: migrated.data?.scores?.[LEGACY_CHART] }),
+  );
 
   // 2 — 邮箱注册 + /me
   const reg = await api('/register', {
@@ -296,18 +350,69 @@ try {
     `状态 ${oldClientLogin.status}`,
   );
 
-  // 21 — 真的落盘了
-  const onDisk = JSON.parse(readFileSync(DB, 'utf8'));
-  const diskCr = (onDisk.users ?? []).find((u) => u.email === 'cr@example.com');
+  // 21 — 忘记密码：dev 模式把验证码打到日志
+  const forgot = await api('/password/forgot', {
+    method: 'POST',
+    body: { email: 'cr@example.com' },
+  });
+  const resetCode = await waitForResetCode('cr@example.com');
   check(
-    onDisk.users?.length === 4 &&
-      diskCr &&
-      onDisk.scores?.[diskCr.id]?.[chartId]?.score === sample.score,
-    '数据写进了 JSON 文件（邮箱账号和成绩都在）',
-    JSON.stringify({ users: onDisk.users?.length, diskCr: diskCr?.email }),
+    forgot.status === 200 && /^\d{6}$/.test(resetCode),
+    '忘记密码会生成 6 位验证码并“发信”',
+    `状态 ${forgot.status}`,
   );
 
-  // 22 — CORS 预检
+  // 22 — 验证码错误
+  const wrongCode = resetCode === '000000' ? '000001' : '000000';
+  const badReset = await api('/password/reset', {
+    method: 'POST',
+    body: { email: 'cr@example.com', code: wrongCode, password: 'new-password-123' },
+  });
+  check(badReset.status === 400, '验证码错误被拒（400）', `状态 ${badReset.status}`);
+
+  // 23 — 正确验证码重置密码
+  const reset = await api('/password/reset', {
+    method: 'POST',
+    body: { email: 'CR@Example.com', code: resetCode, password: 'new-password-123' },
+  });
+  check(reset.status === 200, '验证码正确时密码重置成功', `状态 ${reset.status}`);
+
+  // 24 — 旧密码失效、新密码可用
+  const oldPassword = await api('/login', {
+    method: 'POST',
+    body: { email: 'cr@example.com', password: 'hyw-hyw-hyw' },
+  });
+  const newPassword = await api('/login', {
+    method: 'POST',
+    body: { email: 'cr@example.com', password: 'new-password-123' },
+  });
+  check(
+    oldPassword.status === 401 && newPassword.status === 200,
+    '重置后旧密码失效、新密码能登录',
+    `旧 ${oldPassword.status} / 新 ${newPassword.status}`,
+  );
+
+  // 25 — 重置会踢掉旧会话
+  const oldSession = await api('/me', { token });
+  check(oldSession.status === 401, '重置密码后旧 token 失效（401）', `状态 ${oldSession.status}`);
+
+  // 26 — 真的落盘到 SQLite
+  const disk = new DatabaseSync(DB, { readOnly: true });
+  const diskUser = disk.prepare('SELECT id FROM users WHERE email = ?').get('cr@example.com');
+  const diskScore = diskUser
+    ? disk
+        .prepare('SELECT score FROM scores WHERE user_id = ? AND chart_id = ?')
+        .get(diskUser.id, chartId)
+    : null;
+  const diskUserCount = disk.prepare('SELECT COUNT(*) AS n FROM users').get().n;
+  disk.close();
+  check(
+    diskUserCount === 4 && diskScore?.score === sample.score,
+    '数据写进了 SQLite（账号、成绩、旧数据迁移都在）',
+    JSON.stringify({ users: diskUserCount, score: diskScore?.score }),
+  );
+
+  // 27 — CORS 预检
   const preflight = await api('/health', { method: 'OPTIONS', headers: { origin: 'http://localhost:5173' } });
   check(
     preflight.status === 204 && preflight.headers.get('access-control-allow-origin') === '*',

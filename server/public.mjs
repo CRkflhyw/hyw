@@ -7,7 +7,7 @@
  * 同时原本的 Minecraft 隧道照常可用。
  *
  * 8090 被占（比如 dev server 先起了自带的那份）就沿用现成的，只起分流器 ——
- * 两个进程同时写 server/data.json 会互相覆盖，所以同一时间只能有一个成绩服务在跑。
+ * 数据库虽然是 SQLite，但分数 / 注册还是统一走一个实例，避免两边各写各的。
  */
 import { existsSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';

@@ -6,27 +6,28 @@
  * （网页版跑在自己机器上，手机通过 VPN / 域名连进来），成绩也只是分数，
  * 一个零依赖的服务最省事 —— 不用注册云厂商、不用配密钥、数据在谁手里一目了然。
  *
- * 存储用一个 JSON 文件：改动都在内存里做，落盘时先写临时文件再 rename，
- * 中途断电最多丢掉最后一次写入，不会写坏文件。数据量是「几个人 × 几百张谱」级别，
- * 整份读写的开销可以忽略。
+ * 存储用 Node 自带的 SQLite（server/store.mjs）：users / sessions / scores 分表，
+ * 登录和成绩都只读写对应行，不再像以前那样每次改动重写整份 JSON；WAL 模式下
+ * 崩溃也不会留下半份数据。第一次启动会自动把旧的 data.json 导进来。
  *
  * 除了 /api 接口，它还顺手托管构建好的网页版（dist/）——官方公网入口
  * http://domain:25565/ 就是这么让浏览器直接打开就能玩的。
  *
  * 两种用法：
  *
- *   node server/index.mjs [--port 8090] [--host 0.0.0.0] [--db server/data.json] [--static dist]
+ *   node server/index.mjs [--port 8090] [--host 0.0.0.0] [--db server/data.db] [--static dist]
  *     直接跑（也可以用环境变量 HYW_PORT / HYW_HOST / HYW_DB / HYW_STATIC_DIR）
  *
  *   import { startScoreServer } from './server/index.mjs'
  *     嵌进别的进程里（开发服务器、桌面版都这么用），拿到的对象里有 url 和 close()
  */
 import { createServer } from 'node:http';
-import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createMailer } from './mail.mjs';
+import { openStore } from './store.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -46,7 +47,7 @@ const RATE_WINDOW_MS = 10 * 60 * 1000;
  * 邮箱就是账号名：允许常见的 local-part 字符和域名，不追求 RFC 的边角情况。
  * 不做邮箱验证（不发验证码），只是把邮箱当作不会重名的登录名。
  */
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const EMAIL_RE = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 const MAX_EMAIL = 254;
 const MIN_PASSWORD = 6;
 
@@ -93,7 +94,15 @@ function argValue(name) {
 export function startScoreServer(options = {}) {
   const port = Number(options.port ?? process.env.HYW_PORT ?? 8090);
   const host = options.host ?? process.env.HYW_HOST ?? '0.0.0.0';
-  const dbPath = resolve(options.db ?? process.env.HYW_DB ?? join(HERE, 'data.json'));
+  const dbOption = resolve(options.db ?? process.env.HYW_DB ?? join(HERE, 'data.db'));
+  // 兼容老的 --db server/data.json：写到同目录的 .db，旧 JSON 当作导入源
+  const dbPath = /\.json$/i.test(dbOption) ? dbOption.replace(/\.json$/i, '.db') : dbOption;
+  const defaultLegacy = /\.json$/i.test(dbOption)
+    ? dbOption
+    : /\.db$/i.test(dbPath)
+      ? dbPath.replace(/\.db$/i, '.json')
+      : `${dbPath}.json`;
+  const legacyJson = resolve(options.legacyJson ?? process.env.HYW_LEGACY_JSON ?? defaultLegacy);
   // 网页版构建产物；没有这个目录也不影响 /api
   const staticDir = resolve(options.staticDir ?? process.env.HYW_STATIC_DIR ?? join(HERE, '..', 'dist'));
   const quiet = options.quiet === true;
@@ -102,34 +111,11 @@ export function startScoreServer(options = {}) {
     if (!quiet) console.log(...args);
   };
 
-  const emptyData = () => ({ version: 1, users: [], sessions: [], scores: {} });
-
-  function loadData() {
-    if (!existsSync(dbPath)) return emptyData();
-    try {
-      const parsed = JSON.parse(readFileSync(dbPath, 'utf8'));
-      return {
-        version: parsed.version ?? 1,
-        users: Array.isArray(parsed.users) ? parsed.users : [],
-        sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
-        scores: parsed.scores && typeof parsed.scores === 'object' ? parsed.scores : {},
-      };
-    } catch (err) {
-      // 文件坏了不能装作没事：手工改坏的 JSON 很常见，备份一份再重来
-      const backup = `${dbPath}.broken-${Date.now()}`;
-      renameSync(dbPath, backup);
-      console.error(`数据文件解析失败（${err.message}），已备份到 ${backup}，这次从空数据开始`);
-      return emptyData();
-    }
-  }
-
-  let data = loadData();
-
-  function saveData() {
-    const tmp = `${dbPath}.tmp`;
-    writeFileSync(tmp, JSON.stringify(data, null, 2));
-    renameSync(tmp, dbPath);
-  }
+  const store = openStore({ dbPath, legacyJson, log });
+  const mailer = options.mailer ?? createMailer({
+    configPath: options.mailConfig ?? process.env.HYW_MAIL_CONFIG ?? join(HERE, 'mail.json'),
+    log,
+  });
 
   /** 密码散列：scrypt + 每条自己的盐 */
   function hashPassword(password, salt) {
@@ -145,16 +131,12 @@ export function startScoreServer(options = {}) {
   function createSession(userId) {
     const token = randomBytes(32).toString('hex');
     const now = Date.now();
-    // 顺手清掉过期的，省得 sessions 无限长
-    data.sessions = data.sessions.filter((s) => s.expiresAt > now);
-    data.sessions.push({ token, userId, createdAt: now, expiresAt: now + SESSION_MS });
+    store.createSession({ token, userId, createdAt: now, expiresAt: now + SESSION_MS });
     return token;
   }
 
   function userByToken(token) {
-    const session = data.sessions.find((s) => s.token === token && s.expiresAt > Date.now());
-    if (!session) return null;
-    return data.users.find((u) => u.id === session.userId) ?? null;
+    return store.userByToken(token);
   }
 
   /** 邮箱统一小写存储；非字符串按空串处理 */
@@ -162,17 +144,15 @@ export function startScoreServer(options = {}) {
     return typeof value === 'string' ? value.trim().toLowerCase() : '';
   }
 
-  /** 登录既认新邮箱，也认老账号的用户名（老数据没有 email 字段） */
-  function findUserByIdentifier(value) {
-    const identifier = typeof value === 'string' ? value.trim() : '';
-    if (identifier === '') return null;
-    const lowered = identifier.toLowerCase();
-    const byEmail = data.users.find(
-      (u) => typeof u.email === 'string' && u.email.toLowerCase() === lowered,
-    );
-    if (byEmail) return byEmail;
-    // 只有老账号才有 username；保持以前的区分大小写
-    return data.users.find((u) => typeof u.username === 'string' && u.username === identifier) ?? null;
+  /** 重置验证码只存散列；即使数据库泄露也不至于直接看到还没用的码 */
+  function hashResetCode(userId, code) {
+    return createHash('sha256').update(`${userId}:${code}`).digest('hex');
+  }
+
+  function resetCodeMatches(storedHash, userId, code) {
+    const candidate = Buffer.from(hashResetCode(userId, code), 'hex');
+    const expected = Buffer.from(String(storedHash), 'hex');
+    return candidate.length === expected.length && timingSafeEqual(candidate, expected);
   }
 
   function publicUser(user) {
@@ -323,7 +303,7 @@ export function startScoreServer(options = {}) {
     return `<!doctype html><meta charset="utf-8"><title>hyw</title>
 <body style="font:16px/1.7 system-ui;background:#0b0d12;color:#e8eaf0;padding:40px">
 <h1>hyw 账号 / 云成绩服务</h1>
-<p>版本 ${VERSION} ・ 用户 ${data.users.length} ・ 在线会话 ${data.sessions.length}</p>
+<p>版本 ${VERSION} ・ 用户 ${store.userCount()} ・ 在线会话 ${store.sessionCount()}</p>
 <p>网页版还没构建：在仓库里跑 <code>npm run build:web</code>，再刷新这个页面。</p>
 <p>接口状态：<a href="/api/health" style="color:#6cf">/api/health</a></p>
 </body>`;
@@ -418,7 +398,7 @@ export function startScoreServer(options = {}) {
       send(res, 200, {
         ok: true,
         version: VERSION,
-        users: data.users.length,
+        users: store.userCount(),
         uptime: Math.round(process.uptime()),
       });
       return;
@@ -442,23 +422,24 @@ export function startScoreServer(options = {}) {
         sendError(res, 400, `密码至少 ${MIN_PASSWORD} 个字符`);
         return;
       }
-      if (data.users.some((u) => normalizeEmail(u.email) === email)) {
+      if (store.findUserByEmail(email)) {
         sendError(res, 409, '这个邮箱已经注册过了');
         return;
       }
 
       const salt = randomBytes(16).toString('hex');
-      const user = {
-        id: `u_${randomBytes(6).toString('hex')}`,
-        email,
-        salt,
-        hash: hashPassword(password, salt),
-        createdAt: Date.now(),
-      };
-      data.users.push(user);
-      data.scores[user.id] = {};
+      let user;
+      try {
+        user = store.createUser({ email, salt, hash: hashPassword(password, salt) });
+      } catch (err) {
+        // 并发注册撞上唯一索引时也按重复邮箱处理
+        if (/unique/i.test(String(err?.message ?? ''))) {
+          sendError(res, 409, '这个邮箱已经注册过了');
+          return;
+        }
+        throw err;
+      }
       const token = createSession(user.id);
-      saveData();
       send(res, 201, { token, user: publicUser(user) });
       return;
     }
@@ -474,15 +455,88 @@ export function startScoreServer(options = {}) {
         sendError(res, 429, '尝试太频繁，稍后再试');
         return;
       }
-      const user = findUserByIdentifier(identifier);
+      const user = store.findUserByIdentifier(identifier);
       // 账号不存在和密码不对返回同一句话，不告诉别人这个邮箱有没有注册过
       if (!user || !verifyPassword(password, user)) {
         sendError(res, 401, '邮箱或密码不对');
         return;
       }
       const token = createSession(user.id);
-      saveData();
       send(res, 200, { token, user: publicUser(user) });
+      return;
+    }
+
+    // —————————————— 忘记密码 ——————————————
+    if (segments[0] === 'password' && segments[1] === 'forgot' && segments.length === 2 && method === 'POST') {
+      const body = await readJson(req);
+      const email = normalizeEmail(body.email);
+      const ip = clientIp(req);
+      if (rateLimited(`forgot|${ip}`, 60) || rateLimited(`forgot|${ip}|${email}`, 3)) {
+        sendError(res, 429, '尝试太频繁，稍后再试');
+        return;
+      }
+      if (!mailer.configured) {
+        sendError(res, 503, '服务器还没配置发信，暂时不能找回密码');
+        return;
+      }
+      // 不告诉请求者这个邮箱有没有注册：两种情况的回复完全一样
+      if (EMAIL_RE.test(email) && email.length <= MAX_EMAIL) {
+        const user = store.findUserByEmail(email);
+        if (user) {
+          const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+          const now = Date.now();
+          store.replacePasswordReset({
+            userId: user.id,
+            codeHash: hashResetCode(user.id, code),
+            createdAt: now,
+            expiresAt: now + 15 * 60 * 1000,
+          });
+          // 发信放在后台：SMTP 慢不该让玩家一直转圈；失败只记日志，不向请求者泄露
+          void mailer
+            .sendResetCode({ to: user.email, code, expiresMinutes: 15 })
+            .catch((err) => console.error(`重置邮件发送失败（${email}）：`, err?.message ?? err));
+        }
+      }
+      send(res, 200, { ok: true, message: '如果这个邮箱注册过，验证码已经发到邮箱里了。' });
+      return;
+    }
+
+    if (segments[0] === 'password' && segments[1] === 'reset' && segments.length === 2 && method === 'POST') {
+      const body = await readJson(req);
+      const email = normalizeEmail(body.email);
+      const code = typeof body.code === 'string' ? body.code.trim() : '';
+      const password = typeof body.password === 'string' ? body.password : '';
+      if (rateLimited(`reset|${clientIp(req)}|${email}`, 10)) {
+        sendError(res, 429, '尝试太频繁，稍后再试');
+        return;
+      }
+      if (!/^\d{6}$/.test(code)) {
+        sendError(res, 400, '验证码是 6 位数字');
+        return;
+      }
+      if (password.length < MIN_PASSWORD) {
+        sendError(res, 400, `密码至少 ${MIN_PASSWORD} 个字符`);
+        return;
+      }
+      const user = store.findUserByEmail(email);
+      const pending = user ? store.passwordReset(user.id) : null;
+      if (
+        !user ||
+        !pending ||
+        pending.expires_at <= Date.now() ||
+        pending.attempts >= 5 ||
+        !resetCodeMatches(pending.code_hash, user.id, code)
+      ) {
+        if (user && pending) store.bumpPasswordResetAttempts(user.id);
+        sendError(res, 400, '验证码不对或已过期');
+        return;
+      }
+      const salt = randomBytes(16).toString('hex');
+      store.updatePassword(user.id, salt, hashPassword(password, salt));
+      store.deletePasswordReset(user.id);
+      // 改密码后所有旧登录态作废，防止别人还拿着旧 token
+      store.deleteSessionsForUser(user.id);
+      send(res, 200, { ok: true, message: '密码已重置，请用新密码登录。' });
       return;
     }
 
@@ -493,8 +547,6 @@ export function startScoreServer(options = {}) {
       sendError(res, 401, '请先登录');
       return;
     }
-    const myScores = (data.scores[user.id] ??= {});
-
     // 老账号把邮箱绑上（新账号也可以用它换邮箱）；改登录名要密码确认
     if (segments[0] === 'account' && segments[1] === 'email' && segments.length === 2 && method === 'POST') {
       if (rateLimited(`bind|${clientIp(req)}|${user.id}`, LOGIN_MAX)) {
@@ -512,31 +564,39 @@ export function startScoreServer(options = {}) {
         sendError(res, 401, '密码不对');
         return;
       }
-      if (data.users.some((u) => u.id !== user.id && normalizeEmail(u.email) === email)) {
+      const owner = store.findUserByEmail(email);
+      if (owner && owner.id !== user.id) {
         sendError(res, 409, '这个邮箱已经注册过了');
         return;
       }
+      try {
+        store.setUserEmail(user.id, email);
+      } catch (err) {
+        if (/unique/i.test(String(err?.message ?? ''))) {
+          sendError(res, 409, '这个邮箱已经注册过了');
+          return;
+        }
+        throw err;
+      }
       user.email = email;
-      saveData();
       send(res, 200, { user: publicUser(user) });
       return;
     }
 
     if (segments[0] === 'logout' && segments.length === 1 && method === 'POST') {
-      data.sessions = data.sessions.filter((s) => s.token !== token);
-      saveData();
+      store.deleteSession(token);
       res.writeHead(204, { 'access-control-allow-origin': '*' });
       res.end();
       return;
     }
 
     if (segments[0] === 'me' && segments.length === 1 && method === 'GET') {
-      send(res, 200, { user: publicUser(user), scores: myScores });
+      send(res, 200, { user: publicUser(user), scores: store.scoresFor(user.id) });
       return;
     }
 
     if (segments[0] === 'scores' && segments.length === 1 && method === 'GET') {
-      send(res, 200, { scores: myScores });
+      send(res, 200, { scores: store.scoresFor(user.id) });
       return;
     }
 
@@ -557,19 +617,15 @@ export function startScoreServer(options = {}) {
       if (method === 'PUT') {
         const body = await readJson(req);
         const score = sanitizeScore(body);
-        const current = myScores[chartId] ?? null;
+        const current = store.score(user.id, chartId);
         const isBest = isBetter(score, current);
-        if (isBest) {
-          myScores[chartId] = score;
-          saveData();
-        }
-        send(res, 200, { score: myScores[chartId], isBest });
+        if (isBest) store.saveScore(user.id, chartId, score);
+        send(res, 200, { score: store.score(user.id, chartId), isBest });
         return;
       }
 
       if (method === 'DELETE') {
-        delete myScores[chartId];
-        saveData();
+        store.deleteScore(user.id, chartId);
         res.writeHead(204, { 'access-control-allow-origin': '*' });
         res.end();
         return;
@@ -602,12 +658,6 @@ export function startScoreServer(options = {}) {
   return new Promise((resolvePromise, rejectPromise) => {
     server.once('error', rejectPromise);
 
-    try {
-      mkdirSync(dirname(dbPath), { recursive: true });
-    } catch {
-      // 目录已经存在，忽略
-    }
-
     server.listen(port, host, () => {
       const actualPort = server.address()?.port ?? port;
       log(`hyw 成绩服务已启动 http://${host}:${actualPort}  数据文件 ${dbPath}`);
@@ -616,11 +666,13 @@ export function startScoreServer(options = {}) {
         port: actualPort,
         host,
         dbPath,
-        users: () => data.users.length,
+        users: () => store.userCount(),
         close: () =>
           new Promise((done) => {
-            saveData();
-            server.close(() => done());
+            server.close(() => {
+              store.close();
+              done();
+            });
           }),
       });
     });
@@ -638,7 +690,7 @@ if (invokedDirectly) {
 
   const port = Number(argValue('port') ?? process.env.HYW_PORT ?? 8090);
   const host = argValue('host') ?? process.env.HYW_HOST ?? '0.0.0.0';
-  const db = argValue('db') ?? process.env.HYW_DB ?? join(HERE, 'data.json');
+  const db = argValue('db') ?? process.env.HYW_DB ?? join(HERE, 'data.db');
   const staticDir = argValue('static') ?? process.env.HYW_STATIC_DIR ?? undefined;
 
   startScoreServer({ port, host, db, staticDir }).then((service) => {
