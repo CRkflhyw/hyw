@@ -14,7 +14,7 @@ Phigros 谱面预览与游玩 —— 导入 `.pez` 谱面包，让谱面自己�
 | Windows | [最新的 `hyw-*-win-setup.exe`](https://github.com/CRkflhyw/hyw/releases/latest) | 安装程序：双击安装，可以自己选装到哪个文件夹；装完从桌面 / 开始菜单打开（约 120 MB） |
 | Linux | [Releases 里的 `hyw-*-linux.AppImage`](https://github.com/CRkflhyw/hyw/releases) | 免安装：`chmod +x` 之后直接运行（约 122 MB） |
 | Android | [Releases 里的 `hyw-*.apk`](https://github.com/CRkflhyw/hyw/releases) | 手机开「允许安装未知来源」直接装（约 6.7 MB） |
-| iPhone | 仓库根目录的 [`hyw-unsigned.ipa`](hyw-unsigned.ipa) | **未签名**，用 Sideloadly / AltStore 配自己的 Apple ID 重签后安装（免费 Apple ID 签名 7 天有效）；装了 TrollStore 的设备可以直接装（约 3.4 MB） |
+| iPhone | [Releases 里的 `hyw-*-unsigned.ipa`](https://github.com/CRkflhyw/hyw/releases) | **未签名**，用 Sideloadly / AltStore 配自己的 Apple ID 重签后安装（免费 Apple ID 签名 7 天有效）；装了 TrollStore 的设备可以直接装（约 3.4 MB） |
 
 Release 的附件**不用登录 GitHub** 就能下载。两点要注意：
 
