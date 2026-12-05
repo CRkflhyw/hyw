@@ -10,6 +10,7 @@
  * 两个进程同时写 server/data.json 会互相覆盖，所以同一时间只能有一个成绩服务在跑。
  */
 import { existsSync } from 'node:fs';
+import { networkInterfaces } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startGateway } from './gateway.mjs';
@@ -23,8 +24,10 @@ const PUBLIC_ORIGIN = (process.env.HYW_PUBLIC_URL ?? 'http://118.25.197.26:25565
 
 let scoreService = null;
 try {
-  scoreService = await startScoreServer({ port: PORT, host: '127.0.0.1' });
-  console.log(`✔ 成绩服务 http://127.0.0.1:${PORT}/api  数据 ${scoreService.dbPath}`);
+  // 绑 0.0.0.0：同一个 WiFi 的手机可以用 http://本机IP:8090/ 直接打开网页版（页面和 /api 同源）。
+  // 公网入口仍然走 frp → 分流器 → 127.0.0.1:8090，不依赖这个绑定地址。
+  scoreService = await startScoreServer({ port: PORT, host: '0.0.0.0' });
+  console.log(`✔ 成绩服务 0.0.0.0:${PORT}（本机 http://127.0.0.1:${PORT}/api）  数据 ${scoreService.dbPath}`);
 } catch (err) {
   if (err?.code === 'EADDRINUSE') {
     console.log(`• 127.0.0.1:${PORT} 已被占用（多半是 dev server 自带的那个），这次只起分流器`);
@@ -48,6 +51,12 @@ try {
 }
 
 console.log(`✔ 网页版 ${PUBLIC_ORIGIN}/   接口 ${PUBLIC_ORIGIN}/api（分流器本地 127.0.0.1:${gateway.port}）`);
+// 同一个 WiFi 的手机用这些地址；DHCP 换 IP 时看这里最省事（198.18.x 是代理的 fake-IP，跳过）
+const lanUrls = Object.values(networkInterfaces())
+  .flat()
+  .filter((info) => info && info.family === 'IPv4' && !info.internal && !info.address.startsWith('198.18.'))
+  .map((info) => `http://${info.address}:${PORT}/`);
+if (lanUrls.length > 0) console.log(`• 局域网网页版：${lanUrls.join('  ')}`);
 if (!existsSync(join(HERE, '..', 'dist', 'index.html'))) {
   console.log('• dist 还没构建，网页版暂时打不开（接口不受影响）：先跑 npm run build:web');
 }
