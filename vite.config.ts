@@ -105,15 +105,12 @@ export default defineConfig({
      * - .lhr.life / .trycloudflare.com：两条免费隧道的域名。
      *   cloudflared 在本机走不通（校园网代理挡掉了到 Cloudflare 边缘的 TLS），
      *   lhr.life 那条是 SSH 反向隧道（`ssh -R 80:localhost:80 nokey@localhost.run`）
-     * - sh.harmoon.cn / .harmoon.cn：之前那套 frp 穿透
      */
     allowedHosts: [
       'crkfl.ry.com',
       '.ry.com',
       '.lhr.life',
       '.trycloudflare.com',
-      'sh.harmoon.cn',
-      '.harmoon.cn',
     ],
 
     // 成绩服务的同源入口（见文件开头 apiProxy 的说明）

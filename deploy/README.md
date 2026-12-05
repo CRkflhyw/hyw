@@ -91,6 +91,19 @@ node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('
 - 旧的 frp 入口可以继续留着给老客户端和 Minecraft 用，但新网页不再经过它；
   确认所有客户端都切到新地址后，再考虑停掉 frp 的 HTTP / 账号部分。
 
+### 切换完成后停掉 harmoon / frp
+
+新站验证无误、并且确认不再需要旧入口后，在**旧电脑**上执行：
+
+```powershell
+Stop-ScheduledTask -TaskName hyw-public-server
+Stop-ScheduledTask -TaskName hyw-frp-tunnel
+```
+
+`hyw-frp-tunnel` 同时承载 Minecraft 的 25565 隧道；停之前确认 Minecraft 那边不再需要这个入口。
+以后想彻底删除开机任务，再用 `Unregister-ScheduledTask ... -Confirm:$false`。
+新网页和新 API 都在公网服务器上，不依赖这两个任务。
+
 ## 验证清单
 
 ```bash
