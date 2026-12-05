@@ -30,7 +30,7 @@ export interface Settings {
  * 官方入口靠 frp 的 25565 隧道出来，同一端口上还跑着 Minecraft，分流器见 server/gateway.mjs。
  */
 const OFFICIAL_SERVER = (
-  (import.meta.env.VITE_HYW_API as string | undefined)?.trim() || 'http://118.25.197.26:25565/api'
+  (import.meta.env.VITE_HYW_API as string | undefined)?.trim() || 'http://domain:25565/api'
 ).replace(/\/+$/, '');
 
 export function defaultServerUrl(): string {

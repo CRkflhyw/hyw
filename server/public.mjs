@@ -3,7 +3,7 @@
  * 公网上的一整套：成绩服务（默认 8090）+ 端口分流器（默认 25567）。
  *
  * 开机由 Windows 计划任务拉起来（见 README「账号与云同步」），也可以手动 `npm run public`。
- * frpc 的 25565 隧道指向分流器，于是玩家能用 http://118.25.197.26:25565/api 注册、登录、同步成绩，
+ * frpc 的 25565 隧道指向分流器，于是玩家能用 http://domain:25565/api 注册、登录、同步成绩，
  * 同时原本的 Minecraft 隧道照常可用。
  *
  * 8090 被占（比如 dev server 先起了自带的那份）就沿用现成的，只起分流器 ——
@@ -20,7 +20,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.HYW_PORT ?? 8090);
 const GATEWAY_PORT = Number(process.env.HYW_GATEWAY_PORT ?? 25567);
 /** 对外地址（网页版和接口共用这个源），只用于打印提示；客户端的默认值在 src/ui/settings.ts 里 */
-const PUBLIC_ORIGIN = (process.env.HYW_PUBLIC_URL ?? 'http://118.25.197.26:25565').replace(/\/+$/, '');
+const PUBLIC_ORIGIN = (process.env.HYW_PUBLIC_URL ?? 'http://domain:25565').replace(/\/+$/, '');
 
 let scoreService = null;
 try {
