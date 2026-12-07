@@ -15,6 +15,10 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const REPO_URL = `https://github.com/${process.env.GITHUB_REPOSITORY ?? 'CRkflhyw/hyw'}`;
+/** 网页地址：优先 HYW_PUBLIC_URL，其次从 API 地址去掉 /api；都没有才用占位符 */
+const WEB_URL = (process.env.HYW_PUBLIC_URL ?? process.env.VITE_HYW_API ?? 'http://domain:25565/api')
+  .replace(/\/api\/?$/i, '')
+  .replace(/\/+$/, '');
 
 const args = new Map();
 for (let i = 2; i < process.argv.length; i++) {
@@ -93,7 +97,7 @@ const downloads = [
   '',
   `${howMany}只有 \`Celd\` 一张谱面（第三方的 \`Algebra\` 没进包）。`,
   '',
-  '也可以不安装，直接用浏览器玩：**http://domain:25565/**（网页版和安装版共用同一个账号服务）。',
+  `也可以不安装，直接用浏览器玩：**${WEB_URL}/**（网页版和安装版共用同一个账号服务）。`,
   '',
   '这个网址也单独放在附件 `hyw_web.txt` 里，点开就能复制。',
 ].join('\n');

@@ -107,7 +107,7 @@ Stop-ScheduledTask -TaskName hyw-frp-tunnel
 ## 验证清单
 
 ```bash
-curl http://服务器IP:8090/api/health          # ok=true, version=3.0.6
+curl http://服务器IP:8090/api/health          # ok=true, version=3.0.7
 curl -I http://服务器IP:8090/                 # 200，text/html
 ```
 

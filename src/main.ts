@@ -1175,6 +1175,10 @@ $('go-resume').addEventListener('click', () => {
   // 继续游玩也要按当前的演示模式设置走，不能沿用上一局的状态
   applyPlayMode();
   paused = true;
+  // 上一局已经结算过的话，resultShown 还是 true；不清掉的话暂停浮层会被
+  // 「结算页不显示暂停层」的判断藏起来，只剩一个停住的画面。清掉后点「继续」
+  // 会命中 resumeGame 里的「已经到结尾就从头来」分支。
+  resultShown = false;
   showScreen('play');
   $('pause-note').textContent = `${chart.meta.name} · ${chart.meta.level}`;
   updateChartInfo();

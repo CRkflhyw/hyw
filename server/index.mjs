@@ -32,7 +32,7 @@ import { openStore } from './store.mjs';
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 /** 客户端版本，/api/health 报出去，方便手机端确认连的是不是同一台服务器 */
-const VERSION = '3.0.6';
+const VERSION = '3.0.7';
 /** 登录有效期 */
 const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 /** 请求体上限：成绩对象只有几百字节，64KB 已经很宽松 */

@@ -36,7 +36,8 @@ function scoreServerPlugin(): Plugin {
       });
     } catch (err) {
       const code = (err as NodeJS.ErrnoException | undefined)?.code;
-      if (code === 'EADDRINUSE') {
+      // Windows 上已有进程监听 0.0.0.0:8090 时，绑 127.0.0.1 可能报 EACCES 而不是 EADDRINUSE
+      if (code === 'EADDRINUSE' || code === 'EACCES') {
         console.log('[hyw] 8090 上已经有成绩服务在跑，直接用那个');
       } else {
         console.warn('[hyw] 本机成绩服务没能起来（账号相关的功能会不可用）：', err);

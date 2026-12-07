@@ -24,6 +24,19 @@ jobs:
             echo "desktop_only=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # 源码里的官方地址是脱敏占位符；真地址只在 GitHub Secret 里，
+      # 打包时通过 VITE_HYW_API 注入。没配就宁可让 CI 失败，也别发出一批连不上服务器的包。
+      - name: 检查发布用的官方地址
+        if: github.ref_type == 'tag'
+        env:
+          API_URL: ${{ secrets.HYW_API_URL }}
+        run: |
+          if [ -z "$API_URL" ]; then
+            echo "::error::没有配置 HYW_API_URL Secret。请先在仓库 Settings → Secrets and variables → Actions 里加 HYW_API_URL（例如 https://你的域名/api），否则打出来的包装上连不上账号服务器。"
+            exit 1
+          fi
+          echo "::notice::发布包默认服务器：$API_URL"
+
   android:
     name: Android APK
     needs: gate
@@ -36,6 +49,8 @@ jobs:
       # 每次构建都往上加，装过一次之后才能覆盖安装（签名一致的前提下）
       HYW_VERSION_CODE: ${{ github.run_number }}
       HYW_VERSION_NAME: ${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}.${{ github.run_number }}
+      # 官方账号服务器（脱敏后不在源码里，从 Secret 注入）
+      VITE_HYW_API: ${{ secrets.HYW_API_URL }}
     steps:
       - uses: actions/checkout@v4
 
@@ -145,6 +160,7 @@ jobs:
       # Electron 的二进制和 electron-builder 用的 nsis/7zip 都从国内镜像拉，快很多
       ELECTRON_MIRROR: https://registry.npmmirror.com/-/binary/electron/
       ELECTRON_BUILDER_BINARIES_MIRROR: https://registry.npmmirror.com/-/binary/electron-builder-binaries/
+      VITE_HYW_API: ${{ secrets.HYW_API_URL }}
     steps:
       - uses: actions/checkout@v4
 
@@ -175,6 +191,22 @@ jobs:
         with:
           name: hyw-windows-setup
           path: dist-exe/hyw-win-setup.exe
+
+      - name: 生成 hyw_web.txt（只在推 tag 时跑）
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          API_URL: ${{ secrets.HYW_API_URL }}
+          WEB_URL: ${{ secrets.HYW_WEB_URL }}
+        run: |
+          URL="$WEB_URL"
+          if [ -z "$URL" ]; then URL="${API_URL%/api}"; fi
+          if [ -z "$URL" ]; then
+            echo "::error::HYW_API_URL / HYW_WEB_URL 都没配，生成不了 hyw_web.txt"
+            exit 1
+          fi
+          printf '%s\n' "$URL" > hyw_web.txt
+          echo "::notice::hyw_web.txt = $URL"
 
       - name: 发 Release（只在推 tag 时跑）
         if: github.ref_type == 'tag'
@@ -213,6 +245,7 @@ jobs:
       # electron-builder 的二进制从国内镜像拉，快很多
       ELECTRON_MIRROR: https://registry.npmmirror.com/-/binary/electron/
       ELECTRON_BUILDER_BINARIES_MIRROR: https://registry.npmmirror.com/-/binary/electron-builder-binaries/
+      VITE_HYW_API: ${{ secrets.HYW_API_URL }}
     steps:
       - uses: actions/checkout@v4
 
@@ -301,6 +334,8 @@ jobs:
     # 打 tag 时把 ipa 也挂进 Releases（和 APK 共用同一个 Release，谁先跑完谁创建）
     permissions:
       contents: write
+    env:
+      VITE_HYW_API: ${{ secrets.HYW_API_URL }}
     steps:
       - uses: actions/checkout@v4
 

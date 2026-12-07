@@ -246,7 +246,10 @@ async function main() {
       console.log(`本机成绩服务：${scoreService.url}`);
     } catch (err) {
       const code = err && err.code;
-      if (code === 'EADDRINUSE') {
+      // Windows 上 0.0.0.0:8090 已经被别的进程监听时，再绑 127.0.0.1 可能报
+      // EACCES 而不是 EADDRINUSE（开发机上同时开着公网服务就会这样）。
+      // 两种都按「端口被占用，用现成的」处理，不要误报成成绩服务启动失败。
+      if (code === 'EADDRINUSE' || code === 'EACCES') {
         localServerNote = 'port-busy（用现成的那个）';
         console.log('8090 上已经有成绩服务在跑，用现成的那个');
       }

@@ -142,21 +142,13 @@ npm run dev
 托管在开发机上，通过 frp 的 25565 隧道出公网：
 
 ```
-玩家 ──HTTP──> domain:25565 ──frp──> 本机 25567（server/gateway.mjs）
-                                               ├─ HTTP  → 127.0.0.1:8090（成绩服务）
-                                               └─ 其他  → 127.0.0.1:25565（Minecraft）
+玩家 ──HTTP(S)──> 公网服务器（server/index.mjs）──> /data/data.db
+                          └─ 同一个进程托管 dist/ 网页
 ```
 
-那台 frp 服务端只放行 25565 一个端口，所以加了协议分流器，让账号接口和 Minecraft 共用这个端口。
-`npm run public` 会把「成绩服务 + 分流器」一起起来。Windows 上两个计划任务都是开机的
-ONSTART 任务（SYSTEM 身份）：`hyw-public-server` 跑仓库里的 `server/run-public.cmd`
-（进程挂了 5 秒后重来，日志在 `server/public.log`），`hyw-frp-tunnel` 跑 frp 目录下的
-`run-frpc.cmd`。不想让它们常驻的话：
-
-```powershell
-Stop-ScheduledTask -TaskName hyw-public-server, hyw-frp-tunnel
-Unregister-ScheduledTask -TaskName hyw-public-server, hyw-frp-tunnel -Confirm:$false
-```
+把网页 + 账号服务 + SQLite 一起放到公网服务器，网页和 API 同源，不再依赖本机、frp 或 VPN；
+部署步骤见 [`deploy/README.md`](deploy/README.md)（Docker 或 systemd + Caddy）。旧的本机 frp
+方案只作为迁移前的临时入口，新站验证完成后停掉。
 
 几个要点：
 
@@ -293,28 +285,22 @@ hyw.desktop()                 // 桌面版的窗口尺寸状态（网页版里�
 
 | 场景 | 地址 / 做法 | 说明 |
 | --- | --- | --- |
-| 任何人 / 公网 | `http://domain:25565/` | 官方网页版，浏览器打开即玩；不用装 App、不用加 VPN，账号也直接能用 |
-| 同一个 WiFi / 局域网（**推荐**） | `http://<本机IP>:8090/` | 内置成绩服务同时托管网页版，页面和接口同一个源。防火墙已放行 TCP 8090（只限同网段）；本机 IP 看启动日志里的「局域网网页版」那行（当前 `192.168.43.94`），换了网络就重新看一次 |
+| 任何人 / 公网 | 按 [`deploy/README.md`](deploy/README.md) 部署到公网服务器 | 网页和账号 API 同源，玩家打开服务器地址即玩，不用装 App、不用 VPN、不经过 frp；实际地址以 Release 里的 `hyw_web.txt` 为准 |
+| 同一个 WiFi / 局域网 | `http://<本机IP>:8090/` | 内置成绩服务同时托管网页版，页面和接口同一个源；本机 IP 看服务启动日志里的「局域网网页版」那行，换了网络就重新看一次 |
 | 同一个 WiFi（开发用） | `http://<本机IP>/` | 只在 `npm run dev` 跑着的时候有；Vite 启动日志的 Network 行就是当前 IP。不要拿它给手机玩：开发服务器要发很多模块请求 |
-| 异地设备（**推荐**） | `http://26.39.174.48:8090/` | 让对方装 **Radmin VPN** 并加入同一个网络。点对点直连，速度够传几 MB 的谱面包（端口 8090 或 dev 的 80 都行） |
-| 临时给外网看一眼 | `ssh -R 80:127.0.0.1:4173 nokey@localhost.run` | 免装软件；但免费隧道实测只有 ~2 KB/s，打开界面可以，谱面文件传不动 |
-| 固定域名 | 目前没有 | `crkfl.ry.com` 只在本机 hosts 里（公网 NXDOMAIN），frp 服务端也没开 `vhostHTTPPort`，先别指望域名；账号服务走的是 IP + 25565，见「账号与云同步」 |
 
 **别的设备打不开时先看这几条：**
 
-- 公网入口是 **IP + 非标准端口 25565**，有些校园网 / 公司网会封非标准端口。同一个 WiFi 用上面的
-  局域网地址（8090），异地用 Radmin VPN，或者换一个不封端口的网络。
+- 公网打不开：先看 `deploy/README.md` 的验证清单——域名解析、80/443 防火墙、Caddy/反代是否起来；
+  没有域名就直接访问 `http://服务器IP:8090/`。
 - 浏览器可能把裸 IP 自动升级成 `https://`（HTTPS-Only 模式），手动在地址前写 `http://` 再试。
-- 局域网地址会随 DHCP 变（以前文档里的 `192.168.1.15` 早就不是这台机器了）；以服务启动日志或
-  `npm run dev` 输出里的当前 IP 为准。
+- 局域网地址会随 DHCP 变；以服务启动日志或 `npm run dev` 输出里的当前 IP 为准。
 
 几个要点：
 
 - **给别的设备玩用 8090 的网页版**（内置成绩服务托管的 `dist/`），不要用 `npm run dev`
   那个 80 端口：开发服务器一次要发上百个模块请求、还有几 MB 的预打包依赖，手机扛不住。
   `npm run preview`（4173）只是本地预览，没配局域网防火墙。
-- 隧道：`cloudflared` 在这台机器上走不通（校园网代理会拦掉到 Cloudflare 边缘的 TLS 握手），
-  所以用 SSH 反向隧道（`localhost.run`），它给的域名每次启动都会变，别写死。
 - ⚠️ 开发服务器**没有鉴权**，同网段的人可以读项目文件；8090 的网页版只有 `dist/` 里的东西，相对安全。
 - ⚠️ 对外分享前用 `npm run build:web` 构建（构建期间会把第三方谱面挪走，服务端也会拒绝下发
   `Algebra`）；直接 `npm run build` 会把本地测试用的第三方谱面打进公开网页。
@@ -338,6 +324,10 @@ cd android && ./gradlew assembleDebug               # 产物在 app/build/output
 
 iOS 同理：`npx cap add ios` 之后跑 `node tools/patch-mobile-orientation.mjs ios`。
 `android/` 和 `ios/` 是 `cap add` 生成的，没进仓库（CI 每次自己生成）。
+
+**发布构建必须注入官方地址**：源码里的默认服务器是脱敏占位符 `http://domain:25565/api`，
+直接打包出来的桌面版 / 手机版连不上。本地打包先设 `VITE_HYW_API=http://你的地址/api`；
+CI 从仓库 Secret `HYW_API_URL` 注入，推 tag 时没配会直接失败，避免发出一批连不上服务器的包。
 
 桌面版有两个坑已经处理掉了：① 页面用自定义协议 `app://` 加载，因为 `file://` 下 Chromium 会因 CORS
 拒绝加载 ES module（白屏）；② 打包脚本在构建**期间**把 `charts/Algebra.pez` 临时挪走，保证包里只有 `Celd`。
