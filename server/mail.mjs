@@ -233,13 +233,15 @@ export function createMailer({ env = process.env, configPath = null, log = conso
   const secureValue = pick(env, file, 'HYW_SMTP_SECURE', 'secure');
   const secure = secureValue === '' ? port === 465 : /^(1|true|yes|ssl)$/i.test(secureValue);
   const rejectUnauthorized = !/^(1|true|yes)$/i.test(env.HYW_SMTP_INSECURE ?? '');
+  // 有用户名却没填授权码 = 没配好；不能假装 configured，否则找回密码会「发送成功」但永远收不到信
+  const authIncomplete = user !== '' && pass === '';
 
-  if (!host || !from) {
+  if (!host || !from || authIncomplete) {
     return {
       configured: false,
       dev: false,
       async sendResetCode() {
-        throw new Error('没有配置 SMTP，暂时不能发信');
+        throw new Error(authIncomplete ? 'SMTP 授权码是空的' : '没有配置 SMTP');
       },
     };
   }

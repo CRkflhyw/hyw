@@ -116,6 +116,9 @@ export function startScoreServer(options = {}) {
     configPath: options.mailConfig ?? process.env.HYW_MAIL_CONFIG ?? join(HERE, 'mail.json'),
     log,
   });
+  if (!mailer.configured) {
+    log('邮件找回未配置：复制 server/mail.example.json 为 server/mail.json 并填 SMTP 授权码（或设 HYW_SMTP_* 环境变量）');
+  }
 
   /** 密码散列：scrypt + 每条自己的盐 */
   function hashPassword(password, salt) {
