@@ -48,7 +48,7 @@ try {
   restore();
 }
 
-// 构建完再核对一遍：dist 里只该有 Celd
+// 构建完再核对一遍：dist 里只该有默认谱面（多呀2.0）
 const assetsDir = join('dist', 'assets');
 if (existsSync(assetsDir)) {
   const charts = readdirSync(assetsDir).filter((name) => name.endsWith('.pez'));

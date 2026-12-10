@@ -21,7 +21,7 @@
 npm run build:web
 ```
 
-它会把第三方 `charts/Algebra.pez` 临时移走再构建，最后确认 `dist/assets/*.pez` 只有 `Celd`。
+它会把第三方 `charts/Algebra.pez` 临时移走再构建，最后确认 `dist/assets/*.pez` 只有 `多呀2.0`。
 构建完把 `dist/` 一起传到服务器（或者直接用仓库里的 Dockerfile 构建）。
 
 ## 方式 A：Docker（推荐）

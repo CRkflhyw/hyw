@@ -175,7 +175,7 @@ jobs:
           npm run exe
 
       # 第三方谱面绝不能进包：软提醒改成硬失败，结果打进注解（日志要登录，注解不用）
-      - name: 确认包里只有 Celd（Algebra 不该在里面）
+      - name: 确认包里只有默认谱面（多呀2.0）（Algebra 不该在里面）
         shell: bash
         run: |
           FILES=$(npx asar list dist-exe/win-unpacked/resources/app.asar | grep -i '\.pez' || true)
@@ -274,7 +274,7 @@ jobs:
           fi
 
       # 第三方谱面绝不能进包：软提醒改成硬失败，结果打进注解（日志要登录，注解不用）
-      - name: 确认包里只有 Celd（Algebra 不该在里面）
+      - name: 确认包里只有默认谱面（多呀2.0）（Algebra 不该在里面）
         shell: bash
         run: |
           FILES=$(npx asar list dist-exe/linux-unpacked/resources/app.asar | grep -i '\.pez' || true)

@@ -20,7 +20,7 @@ Release 的附件**不用登录 GitHub** 就能下载。两点要注意：
 
 - **每个 Release 里的附件不一定四端都有**：只更新桌面端的版本用四段版本号（例如 `v3.0.1.1`），
   里面只有 exe 和 AppImage；手机端挑最近一个带 `.apk` / `-unsigned.ipa` 的版本就行。
-- 所有包里都只有 `Celd` 一张谱面（第三方的 `Algebra.pez` 既没进仓库也没进包，CI 里还有一道硬检查守着）。
+- 所有包里都只有 `多呀2.0` 一张谱面（第三方的 `Algebra.pez` 既没进仓库也没进包，CI 里还有一道硬检查守着）。
 - 每个 Release 还会带一个 `hyw_web.txt`，里面就是网页版地址，点开就能复制。
 
 每个版本改了什么记在 [CHANGELOG.md](CHANGELOG.md)，Release 页面上的说明就是从这里取的
@@ -245,7 +245,7 @@ tools/       自检脚本（判定 / 文字 / 成绩服务 / 分流器 / 手机�
 `tools/` 里除了几个自检脚本，还有几支「构建期注入」的：
 
 - `build-exe.mjs`：打桌面包，构建期间把第三方谱面临时挪出 `charts/`
-- `build-web.mjs`：构建公开网页版（同样先把第三方谱面挪走，构建完还会核对 `dist` 里只有 Celd）
+- `build-web.mjs`：构建公开网页版（同样先把第三方谱面挪走，构建完还会核对 `dist` 里只有默认谱面（多呀2.0））
 - `make-icon.mjs`：生成 `electron/icon.png`（AppImage 必须有图标）
 - `patch-android-signing.mjs`：给生成的 Android 工程注入签名配置与版本号
 - `patch-mobile-orientation.mjs`：给生成的 Android / iOS 工程锁横屏 + 放行明文 HTTP
@@ -330,7 +330,7 @@ iOS 同理：`npx cap add ios` 之后跑 `node tools/patch-mobile-orientation.mj
 CI 从仓库 Secret `HYW_API_URL` 注入，推 tag 时没配会直接失败，避免发出一批连不上服务器的包。
 
 桌面版有两个坑已经处理掉了：① 页面用自定义协议 `app://` 加载，因为 `file://` 下 Chromium 会因 CORS
-拒绝加载 ES module（白屏）；② 打包脚本在构建**期间**把 `charts/Algebra.pez` 临时挪走，保证包里只有 `Celd`。
+拒绝加载 ES module（白屏）；② 打包脚本在构建**期间**把 `charts/Algebra.pez` 临时挪走，保证包里只有 `多呀2.0`。
 
 想快速试跑（不打包，直接开窗口）：`npx electron .`；`HYW_SMOKE=1` 会在启动后把页面状态打印出来再退出，
 用来在没有界面的环境里验证包能不能跑（CI 里就是这么验的，Linux 那条还会用 xvfb 跑一遍）；
@@ -348,7 +348,7 @@ Windows + Linux。跑完在那次 run 的页面底部 **Artifacts** 里能下载
 - `hyw-linux-appimage` → AppImage
 
 两个桌面任务里有一道硬检查：把打进包的 `.pez` 列进 GitHub 注解，发现 `Algebra` 就报错退出 ——
-这条注解**不用登录**就能看，是「包里只有 Celd」的核对入口。
+这条注解**不用登录**就能看，是「包里只有 多呀2.0」的核对入口。
 
 ### 版本号与 Release
 

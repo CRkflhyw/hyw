@@ -4,7 +4,7 @@
  * 为什么要这个脚本而不是直接 `electron-builder`：
  * 打进包里的谱面 = 构建时 `charts/` 里的内容，而 `charts/Algebra.pez` 是第三方的、
  * 只用于本地测试（已经被 .gitignore 排除）。这里在构建期间把它临时挪出 charts/，
- * 保证包里**只有 Celd**，跑完再原样放回来。
+ * 保证包里**只有默认谱面（多呀2.0）**，跑完再原样放回来。
  *
  *   npm run exe        # Windows：dist-exe/hyw-win-setup.exe（安装程序，装出来是文件夹）
  *   npm run linux      # Linux：dist-exe/hyw-<版本>-linux.AppImage（要在 Linux 上打）
