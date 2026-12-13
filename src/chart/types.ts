@@ -187,6 +187,11 @@ export interface EventTrack {
     ease: (t: number) => number;
   }[];
   readonly defaultValue: number;
+  /**
+   * 多层事件层：每层的通道单独求值，再把各层结果**相加**（RPE 的 eventLayers 语义）。
+   * 只有一层时走 events 那条路，保留原来的默认值行为。
+   */
+  readonly layers?: readonly EventTrack[];
 }
 
 /**

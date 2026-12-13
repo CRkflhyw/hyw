@@ -104,6 +104,14 @@ function buildTrack(events: EventData[] | undefined, defaultValue: number): Even
 }
 
 export function trackValueAt(track: EventTrack, beats: number): number {
+  // 多层事件层：RPE 里各层是叠加的（位移/旋转/透明度都相加），
+  // 不是「最后一个事件覆盖前面的」。
+  if (track.layers && track.layers.length > 0) {
+    let value = 0;
+    for (const layer of track.layers) value += trackValueAt(layer, beats);
+    return value;
+  }
+
   const events = track.events;
   if (events.length === 0) return track.defaultValue;
   if (beats < events[0].startBeats) return events[0].start;
@@ -132,50 +140,67 @@ export function trackValueAt(track: EventTrack, beats: number): number {
  * 2. 事件端点处的值是有歧义的（左极限≠右极限）。积分时左端点要取**段内的右极限**、
  *    右端点要取**段内的左极限**，否则会把跳变当成斜坡。
  */
-function buildSpeedValueAt(events: EventData[] | undefined, time: TimeMap) {
-  if (!events || events.length === 0) return () => 0;
+function buildSpeedValueAt(
+  layerEvents: readonly (EventData[] | undefined)[],
+  time: TimeMap,
+) {
+  type SpeedValueAt = (beats: number, exclusive?: boolean) => number;
+  const layers: SpeedValueAt[] = [];
 
-  const parsed = events
-    .map((e) => {
-      const startBeats = beatOf(e.startTime);
-      const endBeats = Math.max(beatOf(e.endTime), startBeats);
-      return {
-        startBeats,
-        endBeats,
-        start: e.start,
-        end: e.end,
-        startSeconds: time.secondsAt(startBeats),
-        endSeconds: time.secondsAt(endBeats),
-      };
-    })
-    .sort((a, b) => a.startBeats - b.startBeats);
+  for (const events of layerEvents) {
+    if (!events || events.length === 0) continue;
 
-  /**
-   * @param exclusive true 表示只看「起点严格早于 beats」的事件，即取左极限
-   */
+    const parsed = events
+      .map((e) => {
+        const startBeats = beatOf(e.startTime);
+        const endBeats = Math.max(beatOf(e.endTime), startBeats);
+        return {
+          startBeats,
+          endBeats,
+          start: e.start,
+          end: e.end,
+          startSeconds: time.secondsAt(startBeats),
+          endSeconds: time.secondsAt(endBeats),
+        };
+      })
+      .sort((a, b) => a.startBeats - b.startBeats);
+
+    /**
+     * @param exclusive true 表示只看「起点严格早于 beats」的事件，即取左极限
+     */
+    layers.push((beats: number, exclusive = false): number => {
+      const cmp = (b: number) => (exclusive ? b < beats : b <= beats);
+
+      let lo = -1;
+      let hi = parsed.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (cmp(parsed[mid].startBeats)) lo = mid;
+        else hi = mid - 1;
+      }
+
+      // 第一个事件开始之前的取值就是它的 start
+      if (lo < 0) return parsed[0].start;
+
+      const ev = parsed[lo];
+      // 落在空档或事件末尾之后：保持到该事件的结束值
+      if (beats >= ev.endBeats) return ev.end;
+
+      const span = ev.endSeconds - ev.startSeconds;
+      if (span <= 0) return ev.end;
+      // 速度在事件内按时间线性变化
+      const t = (time.secondsAt(beats) - ev.startSeconds) / span;
+      return ev.start + (ev.end - ev.start) * t;
+    });
+  }
+
+  if (layers.length === 0) return () => 0;
+  if (layers.length === 1) return layers[0];
+  // 每个事件层的速度也是相加的（和 phi-chart-render 的 _speed 累加一致）
   return (beats: number, exclusive = false): number => {
-    const cmp = (b: number) => (exclusive ? b < beats : b <= beats);
-
-    let lo = -1;
-    let hi = parsed.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (cmp(parsed[mid].startBeats)) lo = mid;
-      else hi = mid - 1;
-    }
-
-    // 第一个事件开始之前的取值就是它的 start
-    if (lo < 0) return parsed[0].start;
-
-    const ev = parsed[lo];
-    // 落在空档或事件末尾之后：保持到该事件的结束值
-    if (beats >= ev.endBeats) return ev.end;
-
-    const span = ev.endSeconds - ev.startSeconds;
-    if (span <= 0) return ev.end;
-    // 速度在事件内按时间线性变化
-    const t = (time.secondsAt(beats) - ev.startSeconds) / span;
-    return ev.start + (ev.end - ev.start) * t;
+    let value = 0;
+    for (const layer of layers) value += layer(beats, exclusive);
+    return value;
   };
 }
 
@@ -189,16 +214,18 @@ function buildSpeedValueAt(events: EventData[] | undefined, time: TimeMap) {
  * 切成若干段之后，每段内 F 就是拍数的二次函数，可以精确求值而不必数值积分。
  */
 function buildSpeedTrack(
-  events: EventData[] | undefined,
+  layerEvents: readonly (EventData[] | undefined)[],
   time: TimeMap,
   endBeats: number,
 ): SpeedTrack {
-  const speedValueAt = buildSpeedValueAt(events, time);
+  const speedValueAt = buildSpeedValueAt(layerEvents, time);
 
   const breakpoints = new Set<number>([0, endBeats]);
-  for (const e of events ?? []) {
-    breakpoints.add(beatOf(e.startTime));
-    breakpoints.add(Math.max(beatOf(e.endTime), beatOf(e.startTime)));
+  for (const events of layerEvents) {
+    for (const e of events ?? []) {
+      breakpoints.add(beatOf(e.startTime));
+      breakpoints.add(Math.max(beatOf(e.endTime), beatOf(e.startTime)));
+    }
   }
   // BPM 变化点也要切开，段内每拍秒数才是常数
   for (const seg of time.segments) breakpoints.add(seg.beats);
@@ -364,19 +391,31 @@ export function textAt(track: TextTrack, beats: number): string | null {
   return text === '' ? null : text;
 }
 
-/** 把多层事件层叠加起来。空层（null）跳过。 */
+/**
+ * 把多层事件层叠加起来。空层（null）跳过。
+ *
+ * 关键：RPE 的多个事件层是**逐层相加**的，不能把所有事件摊平成一个事件表。
+ * 摊平后「最后开始的事件」会覆盖别的层 —— 实测谱面里后面的空层会写一个
+ * 0 值事件，把第 0 层的透明度/旋转整段盖成 0（线淡入失效、旋转不动）。
+ * 这里给每层单独建一条通道，求值时再相加。
+ */
 function stackedTrack(
   layers: readonly (EventLayerData | null)[],
   key: keyof EventLayerData,
   defaultValue: number,
 ): EventTrack {
-  const all: EventData[] = [];
+  const tracks: EventTrack[] = [];
+  let hasEvents = false;
   for (const layer of layers) {
     if (!layer) continue;
     const events = layer[key];
-    if (events) all.push(...events);
+    if (!events || events.length === 0) continue;
+    hasEvents = true;
+    tracks.push(buildTrack(events, 0));
   }
-  return buildTrack(all, defaultValue);
+  if (!hasEvents) return { events: [], defaultValue };
+  if (tracks.length === 1) return { ...tracks[0], defaultValue };
+  return { events: [], defaultValue, layers: tracks };
 }
 
 export function parseChart(data: ChartDataRPE): Chart {
@@ -437,7 +476,7 @@ export function parseChart(data: ChartDataRPE): Chart {
       moveY: stackedTrack(layers, 'moveYEvents', 0),
       rotate: stackedTrack(layers, 'rotateEvents', 0),
       speed: buildSpeedTrack(
-        layers.flatMap((l) => (l?.speedEvents ? l.speedEvents : [])),
+        layers.map((l) => l?.speedEvents),
         time,
         endBeats,
       ),

@@ -339,7 +339,8 @@ export class ChartRenderer {
         y: trackValueAt(line.moveY, beats),
         // 谱面里存的是角度，渲染用弧度
         theta: (trackValueAt(line.rotate, beats) * Math.PI) / 180,
-        alpha: trackValueAt(line.alpha, beats) / 255,
+        // 多层 alpha 相加后可能超过 255，统一夹到 0~1；负值按隐藏处理
+        alpha: Math.min(1, Math.max(0, trackValueAt(line.alpha, beats) / 255)),
       };
 
       let result = local;
@@ -632,19 +633,21 @@ export class ChartRenderer {
           continue;
         }
 
+        /*
+         * Below 音符相对判定线翻转 180°（RPE/参考实现都是这么画的）：
+         * 判定线转到 90° 时，Below 音符的朝向应该再转过身来。长按条的
+         * 渐变方向也跟着这个角度走 —— 头那端实、远端虚。
+         */
+        const noteAngle = -t.theta + (note.above ? 0 : Math.PI);
+
         // 长按条本体
         if (isHold && Math.abs(tailOffset - headOffset) > 0.5) {
           const [tx, ty] = project(localX, dir * tailOffset);
           const body = this.holdBodies.next();
           body.position.set((sx + tx) / 2, (sy + ty) / 2);
-          body.rotation = -t.theta;
+          body.rotation = noteAngle;
           body.width = noteWidth * scale;
           body.height = Math.hypot(sx - tx, sy - ty);
-          /*
-           * 贴图是「靠头那端实、远端虚」的渐变，判定线下面的音符要上下翻一下，
-           * 不然渐变会装反（Below 音符的头在屏幕上方）。
-           */
-          if (!note.above) body.scale.y *= -1;
           body.alpha = note.alpha;
         }
 
@@ -659,7 +662,7 @@ export class ChartRenderer {
 
         const noteSprite = pool.next();
         noteSprite.position.set(sx, sy);
-        noteSprite.rotation = -t.theta;
+        noteSprite.rotation = noteAngle;
         noteSprite.width = noteWidth * scale;
         noteSprite.height = noteHeightPx;
         // 音符只受自己 alpha 影响（不受判定线透明度影响）；假音符也不做半透明处理
