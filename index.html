@@ -363,6 +363,12 @@
           <form id="account-form" class="account-form" autocomplete="on">
             <label><span id="account-identifier-label">邮箱（旧账号可填用户名）</span><input id="account-email" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" /></label>
             <label>密码<input id="account-password" type="password" autocomplete="current-password" /></label>
+            <div id="account-code-row" hidden>
+              <label>邮箱验证码<input id="account-code" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" /></label>
+              <div class="setting-actions">
+                <button id="account-send-code" class="ghost small" type="button">发送验证码</button>
+              </div>
+            </div>
             <button id="account-submit" class="button-like" type="submit">登录</button>
           </form>
           <button id="account-forgot" class="ghost small" type="button">忘记密码？</button>
@@ -392,13 +398,30 @@
           </div>
           <p id="account-status" class="setting-note"></p>
           <div id="account-bind" hidden>
-            <p class="setting-note">这是旧的用户名账号；绑定邮箱后就可以用邮箱登录，成绩不变。</p>
+            <p class="setting-note">这是旧的用户名账号；绑定邮箱后就可以用邮箱登录，成绩不变。绑定前要先收验证码。</p>
             <form id="account-bind-form" class="account-form" autocomplete="on">
               <label>邮箱<input id="account-bind-email" type="text" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" /></label>
               <label>密码<input id="account-bind-password" type="password" autocomplete="current-password" /></label>
+              <label>邮箱验证码<input id="account-bind-code" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" /></label>
+              <div class="setting-actions">
+                <button id="account-bind-send" class="ghost small" type="button">发送验证码</button>
+              </div>
               <button id="account-bind-submit" class="button-like" type="submit">绑定邮箱</button>
             </form>
             <p id="account-bind-message" class="account-message"></p>
+          </div>
+          <div id="account-danger">
+            <p class="setting-note" id="account-delete-note">
+              删除账号会清空云端成绩和登录状态，不能恢复。验证码会发到账号绑定的邮箱。
+            </p>
+            <div class="setting-actions">
+              <button id="account-delete-send" class="ghost small" type="button">发送删除验证码</button>
+            </div>
+            <form id="account-delete-form" class="account-form" autocomplete="on" hidden>
+              <label>邮箱验证码<input id="account-delete-code" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" /></label>
+              <button class="ghost small" type="submit">确认删除账号</button>
+            </form>
+            <p id="account-delete-message" class="account-message"></p>
           </div>
         </div>
       </div>

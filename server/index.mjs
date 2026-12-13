@@ -158,6 +158,83 @@ export function startScoreServer(options = {}) {
     return candidate.length === expected.length && timingSafeEqual(candidate, expected);
   }
 
+  // —————————————— 邮箱验证码（注册 / 绑定 / 删除） ——————————————
+
+  const CODE_TTL_MS = 15 * 60 * 1000;
+  const CODE_COOLDOWN_MS = 60 * 1000;
+  /** 每个「用途 + 邮箱」最近一次发码时间，防止连点 */
+  const codeSentAt = new Map();
+
+  function hashEmailCode(purpose, email, code) {
+    return createHash('sha256').update(`${purpose}:${email}:${code}`).digest('hex');
+  }
+
+  function emailCodeMatches(row, purpose, email, code) {
+    const candidate = Buffer.from(hashEmailCode(purpose, email, code), 'hex');
+    const expected = Buffer.from(String(row.code_hash), 'hex');
+    return candidate.length === expected.length && timingSafeEqual(candidate, expected);
+  }
+
+  /** 校验并消费一次性验证码；成功返回 null，失败返回给用户看的错误 */
+  function consumeEmailCode({ purpose, email, code, userId = null }) {
+    if (!/^\d{6}$/.test(code)) return '验证码是 6 位数字';
+    const row = store.emailCode(purpose, email);
+    if (!row) return '验证码不对或已过期';
+    if (row.expires_at <= Date.now() || row.attempts >= 5) {
+      store.deleteEmailCode(purpose, email);
+      return '验证码不对或已过期';
+    }
+    // 绑定 / 删除的码必须由发起请求的账号使用
+    if (purpose !== 'register' && row.user_id !== userId) return '验证码不对或已过期';
+    if (!emailCodeMatches(row, purpose, email, code)) {
+      store.bumpEmailCodeAttempts(purpose, email);
+      return '验证码不对或已过期';
+    }
+    store.deleteEmailCode(purpose, email);
+    return null;
+  }
+
+  /**
+   * 生成并发送一次性验证码。会先做限速 / 冷却检查；发送失败会把码删掉，
+   * 免得占着一个用户永远收不到的码。
+   */
+  async function issueEmailCode({ req, purpose, email, userId = null }) {
+    if (!mailer.configured) {
+      throw Object.assign(new Error('服务器还没配置发信，暂时不能发送验证码'), { status: 503 });
+    }
+    const ip = clientIp(req);
+    if (rateLimited(`code|${purpose}|${ip}`, 30) || rateLimited(`code|${purpose}|${email}`, 3)) {
+      throw Object.assign(new Error('验证码发得太频繁，稍后再试'), { status: 429 });
+    }
+    const cooldownKey = `${purpose}|${email}`;
+    const now = Date.now();
+    const last = codeSentAt.get(cooldownKey) ?? 0;
+    if (now - last < CODE_COOLDOWN_MS) {
+      const wait = Math.ceil((CODE_COOLDOWN_MS - (now - last)) / 1000);
+      throw Object.assign(new Error(`刚发过验证码，${wait} 秒后再试`), { status: 429 });
+    }
+    codeSentAt.set(cooldownKey, now);
+
+    const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+    store.replaceEmailCode({
+      purpose,
+      email,
+      userId,
+      codeHash: hashEmailCode(purpose, email, code),
+      createdAt: now,
+      expiresAt: now + CODE_TTL_MS,
+    });
+    try {
+      await mailer.sendCode({ to: email, code, expiresMinutes: 15, purpose });
+    } catch (err) {
+      store.deleteEmailCode(purpose, email);
+      codeSentAt.delete(cooldownKey);
+      console.error(`${purpose} 验证码发送失败（${email}）：`, err?.message ?? err);
+      throw Object.assign(new Error('验证码邮件发送失败，请稍后再试'), { status: 502 });
+    }
+    return '验证码已经发到邮箱里了，15 分钟内有效。';
+  }
+
   function publicUser(user) {
     // username 留给还没升级的老客户端：新账号显示邮箱，老账号显示原来的用户名
     return {
@@ -407,16 +484,34 @@ export function startScoreServer(options = {}) {
       return;
     }
 
+    // 注册前先给邮箱发验证码
+    if (segments[0] === 'register' && segments[1] === 'send-code' && segments.length === 2 && method === 'POST') {
+      const body = await readJson(req);
+      const email = normalizeEmail(body.email);
+      if (!EMAIL_RE.test(email) || email.length > MAX_EMAIL) {
+        sendError(res, 400, '注册要用邮箱（例如 name@example.com）');
+        return;
+      }
+      if (store.findUserByEmail(email)) {
+        sendError(res, 409, '这个邮箱已经注册过了');
+        return;
+      }
+      const message = await issueEmailCode({ req, purpose: 'register', email });
+      send(res, 200, { ok: true, message });
+      return;
+    }
+
     if (segments[0] === 'register' && segments.length === 1 && method === 'POST') {
       if (rateLimited(`register|${clientIp(req)}`, REGISTER_MAX)) {
         sendError(res, 429, '尝试太频繁，稍后再试');
         return;
       }
       const body = await readJson(req);
-      // 老客户端的输入框字段叫 username：也接住，让它把邮箱填进去就能注册
+      // 老客户端也会把邮箱填进 username 字段；但新流程必须带邮箱验证码
       const rawEmail = typeof body.email === 'string' ? body.email : body.username;
       const email = normalizeEmail(rawEmail);
       const password = typeof body.password === 'string' ? body.password : '';
+      const code = typeof body.code === 'string' ? body.code.trim() : '';
       if (!EMAIL_RE.test(email) || email.length > MAX_EMAIL) {
         sendError(res, 400, '注册要用邮箱（例如 name@example.com）');
         return;
@@ -427,6 +522,15 @@ export function startScoreServer(options = {}) {
       }
       if (store.findUserByEmail(email)) {
         sendError(res, 409, '这个邮箱已经注册过了');
+        return;
+      }
+      if (!/^\d{6}$/.test(code)) {
+        sendError(res, 400, '请先获取邮箱验证码');
+        return;
+      }
+      const codeError = consumeEmailCode({ purpose: 'register', email, code });
+      if (codeError) {
+        sendError(res, 400, codeError);
         return;
       }
 
@@ -550,9 +654,15 @@ export function startScoreServer(options = {}) {
       sendError(res, 401, '请先登录');
       return;
     }
-    // 老账号把邮箱绑上（新账号也可以用它换邮箱）；改登录名要密码确认
-    if (segments[0] === 'account' && segments[1] === 'email' && segments.length === 2 && method === 'POST') {
-      if (rateLimited(`bind|${clientIp(req)}|${user.id}`, LOGIN_MAX)) {
+    // 绑定邮箱之前，先往新邮箱发验证码（要密码确认是本人在操作）
+    if (
+      segments[0] === 'account' &&
+      segments[1] === 'email' &&
+      segments[2] === 'send-code' &&
+      segments.length === 3 &&
+      method === 'POST'
+    ) {
+      if (rateLimited(`bind-code|${clientIp(req)}|${user.id}`, LOGIN_MAX)) {
         sendError(res, 429, '尝试太频繁，稍后再试');
         return;
       }
@@ -572,6 +682,43 @@ export function startScoreServer(options = {}) {
         sendError(res, 409, '这个邮箱已经注册过了');
         return;
       }
+      const message = await issueEmailCode({ req, purpose: 'bind', email, userId: user.id });
+      send(res, 200, { ok: true, message });
+      return;
+    }
+
+    // 老账号把邮箱绑上（新账号也可以用它换邮箱）；改登录名要密码 + 邮箱验证码
+    if (segments[0] === 'account' && segments[1] === 'email' && segments.length === 2 && method === 'POST') {
+      if (rateLimited(`bind|${clientIp(req)}|${user.id}`, LOGIN_MAX)) {
+        sendError(res, 429, '尝试太频繁，稍后再试');
+        return;
+      }
+      const body = await readJson(req);
+      const email = normalizeEmail(body.email);
+      const password = typeof body.password === 'string' ? body.password : '';
+      const code = typeof body.code === 'string' ? body.code.trim() : '';
+      if (!EMAIL_RE.test(email) || email.length > MAX_EMAIL) {
+        sendError(res, 400, '邮箱格式不对（例如 name@example.com）');
+        return;
+      }
+      if (!verifyPassword(password, user)) {
+        sendError(res, 401, '密码不对');
+        return;
+      }
+      const owner = store.findUserByEmail(email);
+      if (owner && owner.id !== user.id) {
+        sendError(res, 409, '这个邮箱已经注册过了');
+        return;
+      }
+      if (!/^\d{6}$/.test(code)) {
+        sendError(res, 400, '请先获取邮箱验证码');
+        return;
+      }
+      const codeError = consumeEmailCode({ purpose: 'bind', email, code, userId: user.id });
+      if (codeError) {
+        sendError(res, 400, codeError);
+        return;
+      }
       try {
         store.setUserEmail(user.id, email);
       } catch (err) {
@@ -583,6 +730,64 @@ export function startScoreServer(options = {}) {
       }
       user.email = email;
       send(res, 200, { user: publicUser(user) });
+      return;
+    }
+
+    // —————————————— 删除账号（需要邮箱验证码） ——————————————
+    if (
+      segments[0] === 'account' &&
+      segments[1] === 'delete' &&
+      segments[2] === 'send-code' &&
+      segments.length === 3 &&
+      method === 'POST'
+    ) {
+      if (!user.email) {
+        sendError(res, 400, '账号还没绑定邮箱，不能删除；请先绑定邮箱');
+        return;
+      }
+      if (rateLimited(`delete-code|${clientIp(req)}|${user.id}`, LOGIN_MAX)) {
+        sendError(res, 429, '尝试太频繁，稍后再试');
+        return;
+      }
+      const message = await issueEmailCode({
+        req,
+        purpose: 'delete',
+        email: user.email,
+        userId: user.id,
+      });
+      send(res, 200, { ok: true, message });
+      return;
+    }
+
+    if (segments[0] === 'account' && segments[1] === 'delete' && segments.length === 2 && method === 'POST') {
+      if (!user.email) {
+        sendError(res, 400, '账号还没绑定邮箱，不能删除；请先绑定邮箱');
+        return;
+      }
+      if (rateLimited(`delete|${clientIp(req)}|${user.id}`, 10)) {
+        sendError(res, 429, '尝试太频繁，稍后再试');
+        return;
+      }
+      const body = await readJson(req);
+      const code = typeof body.code === 'string' ? body.code.trim() : '';
+      if (!/^\d{6}$/.test(code)) {
+        sendError(res, 400, '验证码是 6 位数字');
+        return;
+      }
+      const codeError = consumeEmailCode({
+        purpose: 'delete',
+        email: user.email,
+        code,
+        userId: user.id,
+      });
+      if (codeError) {
+        sendError(res, 400, codeError);
+        return;
+      }
+      store.deleteEmailCodesForUser(user.id);
+      store.deleteEmailCodesForEmail(user.email);
+      store.deleteUser(user.id);
+      send(res, 200, { ok: true, message: '账号已删除，云端成绩和登录状态都清掉了。' });
       return;
     }
 

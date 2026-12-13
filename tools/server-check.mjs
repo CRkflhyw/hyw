@@ -110,16 +110,16 @@ function startServer() {
   });
 }
 
-/** 从 dev 邮件日志里取验证码 */
-async function waitForResetCode(email) {
+/** 从 dev 邮件日志里取某个用途的验证码（同用途取最后一次） */
+async function waitForCode(email, label) {
   const escaped = email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const pattern = new RegExp(`\\[mail-dev\\] ${escaped} 的重置验证码：(\\d{6})`);
+  const pattern = new RegExp(`\\[mail-dev\\] ${escaped} 的${label}验证码：(\\d{6})`, 'g');
   for (let i = 0; i < 100; i++) {
-    const match = serverOutput.match(pattern);
-    if (match) return match[1];
+    const matches = [...serverOutput.matchAll(pattern)];
+    if (matches.length > 0) return matches[matches.length - 1][1];
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  throw new Error('没有等到重置验证码');
+  throw new Error(`没有等到${label}验证码`);
 }
 
 async function api(path, { method = 'GET', token, body, headers = {} } = {}) {
@@ -172,10 +172,21 @@ try {
     JSON.stringify({ user: migrated.data?.user, score: migrated.data?.scores?.[LEGACY_CHART] }),
   );
 
-  // 2 — 邮箱注册 + /me
-  const reg = await api('/register', {
+  // 2 — 邮箱注册（必须先收验证码）+ /me
+  const regCodeSend = await api('/register/send-code', {
+    method: 'POST',
+    body: { email: 'cr@example.com' },
+  });
+  const regCode = await waitForCode('cr@example.com', '注册');
+  check(regCodeSend.status === 200 && /^\d{6}$/.test(regCode), '注册验证码已“发送”', `状态 ${regCodeSend.status}`);
+  const regNoCode = await api('/register', {
     method: 'POST',
     body: { email: 'cr@example.com', password: 'hyw-hyw-hyw' },
+  });
+  check(regNoCode.status === 400, '注册不带验证码被拒（400）', `状态 ${regNoCode.status}`);
+  const reg = await api('/register', {
+    method: 'POST',
+    body: { email: 'cr@example.com', password: 'hyw-hyw-hyw', code: regCode },
   });
   const token = reg.data?.token;
   check(reg.status === 201 && typeof token === 'string' && token.length === 64, '邮箱注册成功并拿到 token', `状态 ${reg.status}`);
@@ -194,6 +205,11 @@ try {
     body: { email: 'CR@Example.COM', password: 'hyw-hyw-hyw' },
   });
   check(dup.status === 409, '重复邮箱注册被拒（409，忽略大小写）', `状态 ${dup.status}`);
+  const dupSend = await api('/register/send-code', {
+    method: 'POST',
+    body: { email: 'CR@Example.COM' },
+  });
+  check(dupSend.status === 409, '已注册邮箱不再发注册验证码（409）', `状态 ${dupSend.status}`);
 
   // 4 — 邮箱格式不对
   const invalid = await api('/register', {
@@ -261,9 +277,11 @@ try {
   check(better.data?.isBest === true && better.data?.score?.accuracy === 0.9981, '同分时准确率更高算新纪录', JSON.stringify(better.data));
 
   // 12 — 跨账号隔离
+  await api('/register/send-code', { method: 'POST', body: { email: 'other@example.com' } });
+  const otherCode = await waitForCode('other@example.com', '注册');
   const reg2 = await api('/register', {
     method: 'POST',
-    body: { email: 'other@example.com', password: 'another-pass' },
+    body: { email: 'other@example.com', password: 'another-pass', code: otherCode },
   });
   const token2 = reg2.data?.token;
   const otherScores = await api('/scores', { token: token2 });
@@ -290,27 +308,40 @@ try {
     `状态 ${legacyLogin.status} / ${JSON.stringify(legacyLogin.data?.user)}`,
   );
 
-  // 15 — 绑定邮箱需要正确的密码
-  const bindWrong = await api('/account/email', {
+  // 15 — 发绑定验证码需要正确的密码
+  const bindWrong = await api('/account/email/send-code', {
     method: 'POST',
     token: legacyToken,
     body: { email: 'legacy@example.com', password: '不是这个密码' },
   });
-  check(bindWrong.status === 401, '绑定邮箱时密码不对被拒（401）', `状态 ${bindWrong.status}`);
+  check(bindWrong.status === 401, '发绑定验证码时密码不对被拒（401）', `状态 ${bindWrong.status}`);
 
   // 16 — 不能绑到别人已经用的邮箱
-  const bindDup = await api('/account/email', {
+  const bindDup = await api('/account/email/send-code', {
     method: 'POST',
     token: legacyToken,
     body: { email: 'CR@Example.com', password: LEGACY.password },
   });
   check(bindDup.status === 409, '绑定已被占用的邮箱被拒（409）', `状态 ${bindDup.status}`);
 
-  // 17 — 绑定成功
-  const bind = await api('/account/email', {
+  // 17 — 绑定成功（必须带发到新邮箱的验证码）
+  const bindCodeSend = await api('/account/email/send-code', {
     method: 'POST',
     token: legacyToken,
     body: { email: 'Legacy@Example.com', password: LEGACY.password },
+  });
+  const bindCode = await waitForCode('legacy@example.com', '绑定邮箱');
+  check(bindCodeSend.status === 200 && /^\d{6}$/.test(bindCode), '绑定邮箱验证码已“发送”', `状态 ${bindCodeSend.status}`);
+  const bindNoCode = await api('/account/email', {
+    method: 'POST',
+    token: legacyToken,
+    body: { email: 'Legacy@Example.com', password: LEGACY.password },
+  });
+  check(bindNoCode.status === 400, '绑定邮箱不带验证码被拒（400）', `状态 ${bindNoCode.status}`);
+  const bind = await api('/account/email', {
+    method: 'POST',
+    token: legacyToken,
+    body: { email: 'Legacy@Example.com', password: LEGACY.password, code: bindCode },
   });
   check(
     bind.status === 200 &&
@@ -334,12 +365,19 @@ try {
   });
   check(loginOld.status === 200, '绑定后原用户名仍然能登录', `状态 ${loginOld.status}`);
 
-  // 20 — 老客户端把邮箱填进 username 字段也能注册 / 登录
-  const oldClientReg = await api('/register', {
+  // 20 — 老客户端不带验证码不能注册；带验证码仍可用 username 字段
+  const oldClientNoCode = await api('/register', {
     method: 'POST',
     body: { username: 'oldclient@example.com', password: 'old-client-pass' },
   });
-  check(oldClientReg.status === 201, '老客户端用 username 字段传邮箱也能注册', `状态 ${oldClientReg.status}`);
+  check(oldClientNoCode.status === 400, '老客户端不带验证码不能注册（400）', `状态 ${oldClientNoCode.status}`);
+  await api('/register/send-code', { method: 'POST', body: { email: 'oldclient@example.com' } });
+  const oldClientCode = await waitForCode('oldclient@example.com', '注册');
+  const oldClientReg = await api('/register', {
+    method: 'POST',
+    body: { username: 'oldclient@example.com', password: 'old-client-pass', code: oldClientCode },
+  });
+  check(oldClientReg.status === 201, '老客户端带验证码仍可用 username 字段注册', `状态 ${oldClientReg.status}`);
   const oldClientLogin = await api('/login', {
     method: 'POST',
     body: { username: 'oldclient@example.com', password: 'old-client-pass' },
@@ -355,7 +393,7 @@ try {
     method: 'POST',
     body: { email: 'cr@example.com' },
   });
-  const resetCode = await waitForResetCode('cr@example.com');
+  const resetCode = await waitForCode('cr@example.com', '重置');
   check(
     forgot.status === 200 && /^\d{6}$/.test(resetCode),
     '忘记密码会生成 6 位验证码并“发信”',
@@ -395,6 +433,55 @@ try {
   // 25 — 重置会踢掉旧会话
   const oldSession = await api('/me', { token });
   check(oldSession.status === 401, '重置密码后旧 token 失效（401）', `状态 ${oldSession.status}`);
+
+  // 25.5 — 删除账号也要邮箱验证码
+  await api('/register/send-code', { method: 'POST', body: { email: 'delete@example.com' } });
+  const deleteRegCode = await waitForCode('delete@example.com', '注册');
+  const deleteReg = await api('/register', {
+    method: 'POST',
+    body: { email: 'delete@example.com', password: 'delete-pass', code: deleteRegCode },
+  });
+  const deleteToken = deleteReg.data?.token;
+  const deleteSend = await api('/account/delete/send-code', { method: 'POST', token: deleteToken });
+  const deleteCode = await waitForCode('delete@example.com', '删除账号');
+  check(
+    deleteSend.status === 200 && /^\d{6}$/.test(deleteCode),
+    '删除账号验证码已“发送”',
+    `状态 ${deleteSend.status}`,
+  );
+  const deleteWrongCode = deleteCode === '000000' ? '000001' : '000000';
+  const deleteBad = await api('/account/delete', {
+    method: 'POST',
+    token: deleteToken,
+    body: { code: deleteWrongCode },
+  });
+  check(deleteBad.status === 400, '删除账号验证码错误被拒（400）', `状态 ${deleteBad.status}`);
+  const del = await api('/account/delete', {
+    method: 'POST',
+    token: deleteToken,
+    body: { code: deleteCode },
+  });
+  check(del.status === 200, '验证码正确时账号删除成功', `状态 ${del.status}`);
+  const deletedMe = await api('/me', { token: deleteToken });
+  const deletedLogin = await api('/login', {
+    method: 'POST',
+    body: { email: 'delete@example.com', password: 'delete-pass' },
+  });
+  check(
+    deletedMe.status === 401 && deletedLogin.status === 401,
+    '删除后旧 token 失效、账号不能再登录',
+    `me ${deletedMe.status} / login ${deletedLogin.status}`,
+  );
+  const deleteUserId = deleteReg.data?.user?.id;
+  const diskDelete = new DatabaseSync(DB, { readOnly: true });
+  const goneUser = diskDelete.prepare('SELECT id FROM users WHERE id = ?').get(deleteUserId);
+  const goneScores = diskDelete.prepare('SELECT COUNT(*) AS n FROM scores WHERE user_id = ?').get(deleteUserId).n;
+  diskDelete.close();
+  check(
+    !goneUser && goneScores === 0,
+    '删除账号后用户和云端成绩一起清掉',
+    JSON.stringify({ user: goneUser, scores: goneScores }),
+  );
 
   // 26 — 真的落盘到 SQLite
   const disk = new DatabaseSync(DB, { readOnly: true });

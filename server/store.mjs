@@ -62,6 +62,20 @@ CREATE TABLE IF NOT EXISTS password_resets (
   expires_at  INTEGER NOT NULL,
   attempts    INTEGER NOT NULL DEFAULT 0
 );
+
+-- 注册 / 绑定邮箱 / 删除账号的一次性邮箱验证码。
+-- 注册时 user_id 为空；绑定和删除记录发起请求的账号，方便校验和级联清理。
+CREATE TABLE IF NOT EXISTS email_codes (
+  purpose     TEXT NOT NULL,
+  email       TEXT NOT NULL COLLATE NOCASE,
+  user_id     TEXT REFERENCES users(id) ON DELETE CASCADE,
+  code_hash   TEXT NOT NULL,
+  created_at  INTEGER NOT NULL,
+  expires_at  INTEGER NOT NULL,
+  attempts    INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (purpose, email)
+);
+CREATE INDEX IF NOT EXISTS email_codes_user ON email_codes(user_id);
 `;
 
 function rowToUser(row) {
@@ -154,6 +168,28 @@ export function openStore(options) {
     reset: db.prepare('SELECT * FROM password_resets WHERE user_id = ? LIMIT 1'),
     bumpReset: db.prepare('UPDATE password_resets SET attempts = attempts + 1 WHERE user_id = ?'),
     deleteReset: db.prepare('DELETE FROM password_resets WHERE user_id = ?'),
+
+    replaceEmailCode: db.prepare(
+      `INSERT INTO email_codes (purpose, email, user_id, code_hash, created_at, expires_at, attempts)
+       VALUES (?, ?, ?, ?, ?, ?, 0)
+       ON CONFLICT(purpose, email) DO UPDATE SET
+         user_id = excluded.user_id, code_hash = excluded.code_hash,
+         created_at = excluded.created_at, expires_at = excluded.expires_at, attempts = 0`,
+    ),
+    emailCode: db.prepare(
+      'SELECT * FROM email_codes WHERE purpose = ? AND email = ? COLLATE NOCASE LIMIT 1',
+    ),
+    bumpEmailCode: db.prepare(
+      'UPDATE email_codes SET attempts = attempts + 1 WHERE purpose = ? AND email = ? COLLATE NOCASE',
+    ),
+    deleteEmailCode: db.prepare(
+      'DELETE FROM email_codes WHERE purpose = ? AND email = ? COLLATE NOCASE',
+    ),
+    deleteEmailCodesForUser: db.prepare('DELETE FROM email_codes WHERE user_id = ?'),
+    deleteEmailCodesForEmail: db.prepare('DELETE FROM email_codes WHERE email = ? COLLATE NOCASE'),
+    cleanupEmailCodes: db.prepare('DELETE FROM email_codes WHERE expires_at <= ?'),
+
+    deleteUser: db.prepare('DELETE FROM users WHERE id = ?'),
   };
 
   /** 把旧 JSON 数据导进空库；已经有账号就什么都不做 */
@@ -362,6 +398,35 @@ export function openStore(options) {
 
     deletePasswordReset(userId) {
       stmt.deleteReset.run(userId);
+    },
+
+    replaceEmailCode({ purpose, email, userId = null, codeHash, createdAt, expiresAt }) {
+      stmt.cleanupEmailCodes.run(Date.now());
+      stmt.replaceEmailCode.run(purpose, email, userId, codeHash, createdAt, expiresAt);
+    },
+
+    emailCode(purpose, email) {
+      return stmt.emailCode.get(purpose, email) ?? null;
+    },
+
+    bumpEmailCodeAttempts(purpose, email) {
+      stmt.bumpEmailCode.run(purpose, email);
+    },
+
+    deleteEmailCode(purpose, email) {
+      stmt.deleteEmailCode.run(purpose, email);
+    },
+
+    deleteEmailCodesForUser(userId) {
+      stmt.deleteEmailCodesForUser.run(userId);
+    },
+
+    deleteEmailCodesForEmail(email) {
+      stmt.deleteEmailCodesForEmail.run(email);
+    },
+
+    deleteUser(userId) {
+      stmt.deleteUser.run(userId);
     },
 
     close() {

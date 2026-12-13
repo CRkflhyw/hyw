@@ -131,11 +131,20 @@ export class AccountSession {
     return payload as T;
   }
 
-  async register(email: string, password: string): Promise<AccountUser> {
+  /** 注册前先给邮箱发验证码 */
+  async sendRegisterCode(email: string): Promise<string> {
+    const res = await this.request<{ message?: string }>('/register/send-code', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+    return res.message ?? '验证码已经发到邮箱里了，15 分钟内有效。';
+  }
+
+  async register(email: string, password: string, code: string): Promise<AccountUser> {
     const res = await this.request<{ token: string; user: AccountUser }>('/register', {
       method: 'POST',
-      // 同时带 username：老服务端只认这个字段名
-      body: JSON.stringify({ email, username: email, password }),
+      // 同时带 username：老服务端只认这个字段名；新服务端会忽略它
+      body: JSON.stringify({ email, username: email, password, code }),
     });
     this.user = res.user;
     this.store(res.token);
@@ -153,16 +162,47 @@ export class AccountSession {
     return res.user;
   }
 
-  /** 老账号绑定邮箱（新账号也可以用它换邮箱），需要密码确认 */
-  async bindEmail(email: string, password: string): Promise<AccountUser> {
+  /** 绑定邮箱前先往新邮箱发验证码（要密码确认是本人在操作） */
+  async sendBindCode(email: string, password: string): Promise<string> {
+    const res = await this.request<{ message?: string }>(
+      '/account/email/send-code',
+      { method: 'POST', body: JSON.stringify({ email, password }) },
+      true,
+    );
+    return res.message ?? '验证码已经发到邮箱里了，15 分钟内有效。';
+  }
+
+  /** 老账号绑定邮箱（新账号也可以用它换邮箱），需要密码 + 邮箱验证码 */
+  async bindEmail(email: string, password: string, code: string): Promise<AccountUser> {
     const res = await this.request<{ user: AccountUser }>(
       '/account/email',
-      { method: 'POST', body: JSON.stringify({ email, password }) },
+      { method: 'POST', body: JSON.stringify({ email, password, code }) },
       true,
     );
     this.user = res.user;
     this.onChange?.();
     return res.user;
+  }
+
+  /** 删除账号前，往账号绑定的邮箱发验证码 */
+  async sendDeleteCode(): Promise<string> {
+    const res = await this.request<{ message?: string }>(
+      '/account/delete/send-code',
+      { method: 'POST' },
+      true,
+    );
+    return res.message ?? '验证码已经发到邮箱里了，15 分钟内有效。';
+  }
+
+  /** 用邮箱验证码删除账号；成功后本地登录态一起清掉 */
+  async deleteAccount(code: string): Promise<string> {
+    const res = await this.request<{ message?: string }>(
+      '/account/delete',
+      { method: 'POST', body: JSON.stringify({ code }) },
+      true,
+    );
+    this.store(null);
+    return res.message ?? '账号已删除，云端成绩和登录状态都清掉了。';
   }
 
   /** 发重置验证码；服务器不区分邮箱是否存在，回复同一句话 */

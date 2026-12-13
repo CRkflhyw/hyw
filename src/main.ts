@@ -927,6 +927,8 @@ function setAccountMode(mode: 'login' | 'register'): void {
   $<HTMLInputElement>('account-email').autocomplete = mode === 'login' ? 'username' : 'email';
   $<HTMLInputElement>('account-password').autocomplete =
     mode === 'login' ? 'current-password' : 'new-password';
+  $('account-code-row').hidden = mode !== 'register';
+  if (mode !== 'register') $<HTMLInputElement>('account-code').value = '';
   setAccountMessage('');
 }
 
@@ -945,6 +947,15 @@ function refreshAccountUi(): void {
   const canBind = account.loggedIn && !account.user?.email;
   $('account-bind').hidden = !canBind;
   if (!canBind) setBindMessage('');
+  // 删除账号：登录后显示；没绑邮箱的账号先提示去绑定
+  const canDelete = account.loggedIn && !!account.user?.email;
+  $('account-danger').hidden = !account.loggedIn;
+  $('account-delete-send').hidden = !canDelete;
+  $('account-delete-form').hidden = true;
+  $('account-delete-note').textContent = canDelete
+    ? `删除账号会清空云端成绩和登录状态，不能恢复。验证码会发到 ${account.user?.email}。`
+    : '账号还没绑定邮箱，先绑定邮箱才能删除。';
+  setDeleteMessage('');
   refreshSettingsUi();
 }
 
@@ -964,19 +975,27 @@ $('account-form').addEventListener('submit', (event) => {
 async function submitAccount(): Promise<void> {
   const identifier = $<HTMLInputElement>('account-email').value.trim();
   const password = $<HTMLInputElement>('account-password').value;
+  const code = $<HTMLInputElement>('account-code').value.trim();
   const action = accountMode === 'login' ? '登录' : '注册';
   if (identifier === '' || password === '') {
     setAccountMessage(accountMode === 'login' ? '邮箱（或旧用户名）和密码都要填。' : '邮箱和密码都要填。');
     return;
   }
-  if (accountMode === 'register' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(identifier)) {
-    setAccountMessage('注册要填邮箱，例如 name@example.com。');
-    return;
+  if (accountMode === 'register') {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(identifier)) {
+      setAccountMessage('注册要填邮箱，例如 name@example.com。');
+      return;
+    }
+    if (!/^\d{6}$/.test(code)) {
+      setAccountMessage('先点「发送验证码」，把邮箱收到的 6 位验证码填上。');
+      return;
+    }
   }
   setAccountMessage(`正在${action}…`, 'ok');
   try {
     if (accountMode === 'login') await account.login(identifier, password);
-    else await account.register(identifier, password);
+    else await account.register(identifier, password, code);
+    $<HTMLInputElement>('account-code').value = '';
     setAccountMessage(`${action}成功，正在同步成绩…`, 'ok');
     const summary = await syncScores();
     setAccountMessage(`${action}成功，${summary}`, 'ok');
@@ -985,6 +1004,30 @@ async function submitAccount(): Promise<void> {
   } catch (err) {
     const message = err instanceof ApiError ? err.message : err instanceof Error ? err.message : String(err);
     setAccountMessage(`${action}失败：${message}`);
+  }
+}
+
+$('account-send-code').addEventListener('click', () => {
+  void sendRegisterCode();
+});
+
+async function sendRegisterCode(): Promise<void> {
+  const email = $<HTMLInputElement>('account-email').value.trim();
+  if (email === '') {
+    setAccountMessage('先填邮箱。');
+    return;
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+    setAccountMessage('邮箱格式不对，例如 name@example.com。');
+    return;
+  }
+  setAccountMessage('正在发送验证码…', 'ok');
+  try {
+    setAccountMessage(await account.sendRegisterCode(email), 'ok');
+    $<HTMLInputElement>('account-code').focus();
+  } catch (err) {
+    const message = err instanceof ApiError ? err.message : err instanceof Error ? err.message : String(err);
+    setAccountMessage(`发送失败：${message}`);
   }
 }
 
@@ -1083,24 +1126,102 @@ $('account-bind-form').addEventListener('submit', (event) => {
   void submitBindEmail();
 });
 
-async function submitBindEmail(): Promise<void> {
+$('account-bind-send').addEventListener('click', () => {
+  void sendBindCode();
+});
+
+async function sendBindCode(): Promise<void> {
   const email = $<HTMLInputElement>('account-bind-email').value.trim();
   const password = $<HTMLInputElement>('account-bind-password').value;
   if (email === '' || password === '') {
-    setBindMessage('邮箱和密码都要填。');
+    setBindMessage('先填邮箱和密码。');
+    return;
+  }
+  setBindMessage('正在发送验证码…', 'ok');
+  try {
+    setBindMessage(await account.sendBindCode(email, password), 'ok');
+    $<HTMLInputElement>('account-bind-code').focus();
+  } catch (err) {
+    const message = err instanceof ApiError ? err.message : err instanceof Error ? err.message : String(err);
+    setBindMessage(`发送失败：${message}`);
+  }
+}
+
+async function submitBindEmail(): Promise<void> {
+  const email = $<HTMLInputElement>('account-bind-email').value.trim();
+  const password = $<HTMLInputElement>('account-bind-password').value;
+  const code = $<HTMLInputElement>('account-bind-code').value.trim();
+  if (email === '' || password === '' || code === '') {
+    setBindMessage('邮箱、密码和验证码都要填。');
+    return;
+  }
+  if (!/^\d{6}$/.test(code)) {
+    setBindMessage('验证码是 6 位数字。');
     return;
   }
   setBindMessage('正在绑定…', 'ok');
   try {
-    await account.bindEmail(email, password);
+    await account.bindEmail(email, password, code);
     refreshAccountUi();
     updateAccountUi();
     $('account-status').textContent = '邮箱绑定成功，以后可以用邮箱登录。';
     $<HTMLInputElement>('account-bind-email').value = '';
     $<HTMLInputElement>('account-bind-password').value = '';
+    $<HTMLInputElement>('account-bind-code').value = '';
   } catch (err) {
     const message = err instanceof ApiError ? err.message : err instanceof Error ? err.message : String(err);
     setBindMessage(`绑定失败：${message}`);
+  }
+}
+
+// —————————————— 删除账号 ——————————————
+
+function setDeleteMessage(text: string, kind: 'error' | 'ok' = 'error'): void {
+  const el = $('account-delete-message');
+  el.textContent = text;
+  el.dataset.kind = kind;
+}
+
+$('account-delete-send').addEventListener('click', () => {
+  void sendDeleteCode();
+});
+
+async function sendDeleteCode(): Promise<void> {
+  setDeleteMessage('正在发送验证码…', 'ok');
+  try {
+    setDeleteMessage(await account.sendDeleteCode(), 'ok');
+    $('account-delete-form').hidden = false;
+    $<HTMLInputElement>('account-delete-code').focus();
+  } catch (err) {
+    const message = err instanceof ApiError ? err.message : err instanceof Error ? err.message : String(err);
+    setDeleteMessage(`发送失败：${message}`);
+  }
+}
+
+$('account-delete-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  void submitDeleteAccount();
+});
+
+async function submitDeleteAccount(): Promise<void> {
+  const code = $<HTMLInputElement>('account-delete-code').value.trim();
+  if (!/^\d{6}$/.test(code)) {
+    setDeleteMessage('验证码是 6 位数字。');
+    return;
+  }
+  if (!window.confirm('确认删除账号？云端成绩和登录状态都会被清掉，不能恢复。')) return;
+  setDeleteMessage('正在删除…', 'ok');
+  try {
+    const message = await account.deleteAccount(code);
+    $<HTMLInputElement>('account-delete-code').value = '';
+    showReset(false);
+    setAccountMode('login');
+    setAccountMessage(message, 'ok');
+    refreshAccountUi();
+    updateAccountUi();
+  } catch (err) {
+    const text = err instanceof ApiError ? err.message : err instanceof Error ? err.message : String(err);
+    setDeleteMessage(`删除失败：${text}`);
   }
 }
 

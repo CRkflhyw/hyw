@@ -212,13 +212,30 @@ function sendSmtpMail({ host, port, secure, user, pass, from, to, subject, text,
   });
 }
 
+/** 验证码用途 -> 邮件/日志里用的中文名 */
+function purposeLabel(purpose) {
+  switch (purpose) {
+    case 'register':
+      return '注册';
+    case 'bind':
+      return '绑定邮箱';
+    case 'delete':
+      return '删除账号';
+    default:
+      return '重置';
+  }
+}
+
 export function createMailer({ env = process.env, configPath = null, log = console.log } = {}) {
   if (env.HYW_MAIL_DEV === '1') {
     return {
       configured: true,
       dev: true,
-      async sendResetCode({ to, code, expiresMinutes }) {
-        log(`[mail-dev] ${to} 的重置验证码：${code}（${expiresMinutes} 分钟内有效）`);
+      async sendCode({ to, code, expiresMinutes, purpose = 'reset' }) {
+        log(`[mail-dev] ${to} 的${purposeLabel(purpose)}验证码：${code}（${expiresMinutes} 分钟内有效）`);
+      },
+      async sendResetCode(args) {
+        return this.sendCode({ ...args, purpose: 'reset' });
       },
     };
   }
@@ -240,6 +257,9 @@ export function createMailer({ env = process.env, configPath = null, log = conso
     return {
       configured: false,
       dev: false,
+      async sendCode() {
+        throw new Error(authIncomplete ? 'SMTP 授权码是空的' : '没有配置 SMTP');
+      },
       async sendResetCode() {
         throw new Error(authIncomplete ? 'SMTP 授权码是空的' : '没有配置 SMTP');
       },
@@ -249,13 +269,23 @@ export function createMailer({ env = process.env, configPath = null, log = conso
   return {
     configured: true,
     dev: false,
-    async sendResetCode({ to, code, expiresMinutes }) {
+    async sendCode({ to, code, expiresMinutes, purpose = 'reset' }) {
+      const label = purposeLabel(purpose);
+      const intro =
+        purpose === 'register'
+          ? '你正在注册 hyw 账号。'
+          : purpose === 'bind'
+            ? '你正在给 hyw 账号绑定这个邮箱。'
+            : purpose === 'delete'
+              ? '你正在删除 hyw 账号，删除后云端成绩和账号数据无法恢复。'
+              : '你正在重置 hyw 账号的密码。';
       const text = [
-        'hyw 密码重置验证码',
+        `hyw ${label}验证码`,
         '',
         `验证码：${code}`,
         '',
-        `${expiresMinutes} 分钟内有效。如果不是你本人操作，请忽略这封邮件，密码不会被修改。`,
+        `${intro}${expiresMinutes} 分钟内有效。`,
+        '如果不是你本人操作，请忽略这封邮件，账号不会有任何变化。',
       ].join('\n');
       await sendSmtpMail({
         host,
@@ -265,10 +295,13 @@ export function createMailer({ env = process.env, configPath = null, log = conso
         pass,
         from: stripCrlf(from),
         to: stripCrlf(to),
-        subject: 'hyw 密码重置验证码',
+        subject: `hyw ${label}验证码`,
         text,
         rejectUnauthorized,
       });
+    },
+    async sendResetCode(args) {
+      return this.sendCode({ ...args, purpose: 'reset' });
     },
   };
 }
