@@ -138,6 +138,7 @@ jobs:
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
+          HYW_PUBLIC_URL: ${{ secrets.HYW_WEB_URL }}
         run: |
           APK=$(find android/app/build/outputs/apk -name '*.apk' | head -1)
           ASSET="hyw-${GITHUB_REF_NAME}.apk"
@@ -228,6 +229,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          HYW_PUBLIC_URL: ${{ secrets.HYW_WEB_URL }}
         run: |
           ASSET="hyw-${GITHUB_REF_NAME}-win-setup.exe"
           cp dist-exe/hyw-win-setup.exe "$ASSET"
@@ -323,6 +325,7 @@ jobs:
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
+          HYW_PUBLIC_URL: ${{ secrets.HYW_WEB_URL }}
         run: |
           APPIMAGE=$(find dist-exe -maxdepth 1 -name '*.AppImage' | head -1)
           ASSET="hyw-${GITHUB_REF_NAME}-linux.AppImage"
@@ -422,6 +425,7 @@ jobs:
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
+          HYW_PUBLIC_URL: ${{ secrets.HYW_WEB_URL }}
         run: |
           cd "$RUNNER_TEMP"
           ASSET="hyw-${GITHUB_REF_NAME}-unsigned.ipa"
