@@ -12,15 +12,21 @@ jobs:
   replace:
     runs-on: ubuntu-latest
     steps:
-      - name: 把各版本 Release 的 hyw_web.txt 换成占位地址
+      - name: 把各版本 Release 的 hyw_web.txt 和说明地址换成占位地址
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           printf 'http://domain:25565\n' > hyw_web.txt
           for tag in v3.0.6 v3.0.7 v3.0.8 v3.0.9 v3.1.0; do
             if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-              echo "更新 $tag 的 hyw_web.txt"
+              echo "更新 $tag"
               gh release upload "$tag" hyw_web.txt --clobber --repo "$GITHUB_REPOSITORY"
+              gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json body -q .body > body.md
+              if grep -q '118\.25\.197\.26' body.md; then
+                sed -i 's#http://118\.25\.197\.26:25565#http://domain:25565#g' body.md
+                gh release edit "$tag" --notes-file body.md --repo "$GITHUB_REPOSITORY"
+                echo "更新了 $tag 的说明"
+              fi
             else
               echo "跳过 $tag（没有 Release）"
             fi
