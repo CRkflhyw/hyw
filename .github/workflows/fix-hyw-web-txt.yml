@@ -1,0 +1,27 @@
+name: 替换 hyw_web.txt
+
+on:
+  push:
+    paths:
+      - .github/workflows/fix-hyw-web-txt.yml
+
+permissions:
+  contents: write
+
+jobs:
+  replace:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 把各版本 Release 的 hyw_web.txt 换成占位地址
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf 'http://domain:25565\n' > hyw_web.txt
+          for tag in v3.0.6 v3.0.7 v3.0.8 v3.0.9 v3.1.0; do
+            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "更新 $tag 的 hyw_web.txt"
+              gh release upload "$tag" hyw_web.txt --clobber --repo "$GITHUB_REPOSITORY"
+            else
+              echo "跳过 $tag（没有 Release）"
+            fi
+          done
