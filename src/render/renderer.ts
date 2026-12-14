@@ -228,6 +228,8 @@ export class ChartRenderer {
   private lineScale: [number, number][] = [];
   /** 最近一帧每条线的当前不透明度（sprite.alpha 被隐藏时会停在旧值，这里存真值） */
   private lineAlpha: number[] = [];
+  /** 最近一帧每条线算出来的旋转（弧度；隐藏时精灵不更新，所以单独存） */
+  private lineTheta: number[] = [];
 
   /** 按 zOrder 排好的绘制顺序 */
   private drawOrder: number[] = [];
@@ -292,6 +294,7 @@ export class ChartRenderer {
     this.textFonts = [];
     this.lineScale = [];
     this.lineAlpha = [];
+    this.lineTheta = [];
 
     for (const [index, line] of chart.lines.entries()) {
       /*
@@ -391,7 +394,8 @@ export class ChartRenderer {
       screenHeight: sprite?.visible ? Math.round(sprite.height) : null,
       x: Math.round((sprite ?? text)?.position.x ?? 0),
       y: Math.round((sprite ?? text)?.position.y ?? 0),
-      rotationDeg: Math.round((((sprite ?? text)?.rotation ?? 0) * 180) / Math.PI),
+      // 用每帧算出来的值，线隐藏时也能查到当前角度（Sprite.rotation 会停在旧值）
+      rotationDeg: Math.round((-(this.lineTheta[index] ?? 0) * 180) / Math.PI),
       alpha: Number((this.lineAlpha[index] ?? 0).toFixed(3)),
       visible: sprite ? sprite.visible : text ? text.visible : false,
       text: text?.visible ? text.text : null,
@@ -463,6 +467,7 @@ export class ChartRenderer {
       // 调试信息每帧都记，被隐藏的线也要能查到当前值
       this.lineScale[index] = [scaleXValue, scaleYValue];
       this.lineAlpha[index] = t.alpha;
+      this.lineTheta[index] = t.theta;
 
       // 判定线本体的透明度只影响线自己（和线上的文字），**不影响音符**：
       // 游戏里「判定线消失」事件是很常用的手法 —— 线淡出，音符照常飞过来。

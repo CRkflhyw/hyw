@@ -108,8 +108,19 @@ jobs:
             ./gradlew assembleDebug --no-daemon
           fi
 
-      - name: 确认包里有哪些谱面（Algebra 不该在里面）
-        run: ls -la android/app/src/main/assets/public/assets/*.pez
+      - name: 确认包里只有默认谱面（多呀2.0）
+        shell: bash
+        run: |
+          FILES=$(ls android/app/src/main/assets/public/assets/*.pez 2>/dev/null || true)
+          echo "${FILES:-（没有 .pez）}"
+          if [ -z "$FILES" ]; then
+            echo "::error::APK 里没有默认谱面（多呀2.0）"
+            exit 1
+          fi
+          if echo "$FILES" | grep '\.pez' | grep -v '多呀2.0' | grep -q .; then
+            echo "::error::APK 里混进了非默认谱面"
+            exit 1
+          fi
 
       - name: 报告 APK 的签名与版本
         run: |
@@ -174,16 +185,20 @@ jobs:
           npm ci
           npm run exe
 
-      # 第三方谱面绝不能进包：软提醒改成硬失败，结果打进注解（日志要登录，注解不用）
-      - name: 确认包里只有默认谱面（多呀2.0）（Algebra 不该在里面）
+      # 非默认谱面绝不能进包：软提醒改成硬失败，结果打进注解（日志要登录，注解不用）
+      - name: 确认包里只有默认谱面（多呀2.0）
         shell: bash
         run: |
           FILES=$(npx asar list dist-exe/win-unpacked/resources/app.asar | grep -i '\.pez' || true)
           echo "$FILES"
           ONELINE=$(echo "$FILES" | tr '\n' ' ')
           echo "::notice::exe 里的谱面：$ONELINE"
-          if echo "$FILES" | grep -qi algebra; then
-            echo "::error::包里混进了第三方的 Algebra.pez"
+          if [ -z "$FILES" ]; then
+            echo "::error::exe 里没有默认谱面（多呀2.0）"
+            exit 1
+          fi
+          if echo "$FILES" | grep -v '多呀2.0' | grep -q '\.pez'; then
+            echo "::error::exe 里混进了非默认谱面"
             exit 1
           fi
 
@@ -273,16 +288,20 @@ jobs:
             exit $status
           fi
 
-      # 第三方谱面绝不能进包：软提醒改成硬失败，结果打进注解（日志要登录，注解不用）
-      - name: 确认包里只有默认谱面（多呀2.0）（Algebra 不该在里面）
+      # 非默认谱面绝不能进包：软提醒改成硬失败，结果打进注解（日志要登录，注解不用）
+      - name: 确认包里只有默认谱面（多呀2.0）
         shell: bash
         run: |
           FILES=$(npx asar list dist-exe/linux-unpacked/resources/app.asar | grep -i '\.pez' || true)
           echo "$FILES"
           ONELINE=$(echo "$FILES" | tr '\n' ' ')
           echo "::notice::AppImage 里的谱面：$ONELINE"
-          if echo "$FILES" | grep -qi algebra; then
-            echo "::error::包里混进了第三方的 Algebra.pez"
+          if [ -z "$FILES" ]; then
+            echo "::error::AppImage 里没有默认谱面（多呀2.0）"
+            exit 1
+          fi
+          if echo "$FILES" | grep -v '多呀2.0' | grep -q '\.pez'; then
+            echo "::error::AppImage 里混进了非默认谱面"
             exit 1
           fi
       # AppImage 在 CI 上没法双击验证，但可以用无头 X 跑一次自检：能打出 SMOKE 就说明打得开

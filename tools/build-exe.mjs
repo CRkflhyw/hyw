@@ -2,21 +2,22 @@
  * 打包桌面版：Windows 安装程序（NSIS）、Linux AppImage。
  *
  * 为什么要这个脚本而不是直接 `electron-builder`：
- * 打进包里的谱面 = 构建时 `charts/` 里的内容，而 `charts/Algebra.pez` 是第三方的、
- * 只用于本地测试（已经被 .gitignore 排除）。这里在构建期间把它临时挪出 charts/，
- * 保证包里**只有默认谱面（多呀2.0）**，跑完再原样放回来。
+ * 打进包里的谱面 = 构建时 `charts/` 里的内容，而第三方/本地测试谱面（如 Algebra）
+ * 只用于本地测试（已经被 .gitignore 排除）。这里在构建期间把 `charts/` 里除默认谱面
+ * （`多呀2.0.pez`）以外的 .pez 临时挪走，保证包里**只有默认谱面**，跑完再原样放回来。
  *
  *   npm run exe        # Windows：dist-exe/hyw-win-setup.exe（安装程序，装出来是文件夹）
  *   npm run linux      # Linux：dist-exe/hyw-<版本>-linux.AppImage（要在 Linux 上打）
  */
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, renameSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** 打包目标：win（默认）或 linux */
 const TARGET = process.argv.includes('--linux') ? 'linux' : 'win';
-const EXCLUDE = ['charts/Algebra.pez'];
+const CHARTS_DIR = 'charts';
+const DEFAULT_CHART = '多呀2.0.pez';
 const moved = [];
 
 /** electron-builder 的二进制都从国内镜像拉，否则它会去 GitHub 慢慢下 */
@@ -45,13 +46,17 @@ function restore() {
   }
 }
 
-// 1) 把不想进包的谱面临时挪走
-for (const name of EXCLUDE) {
-  if (!existsSync(name)) continue;
-  const tmp = join('.tmp', `${name.split('/').pop()}.hold`);
-  renameSync(name, tmp);
-  moved.push([tmp, name]);
-  console.log(`临时挪出 ${name}（保证不进包）`);
+// 1) 把不想进包的非默认谱面临时挪走
+mkdirSync('.tmp', { recursive: true });
+if (existsSync(CHARTS_DIR)) {
+  for (const name of readdirSync(CHARTS_DIR)) {
+    if (!name.toLowerCase().endsWith('.pez') || name === DEFAULT_CHART) continue;
+    const original = join(CHARTS_DIR, name);
+    const hold = join('.tmp', `${name}.${process.pid}.hold`);
+    renameSync(original, hold);
+    moved.push([hold, original]);
+    console.log(`临时挪出 ${original}（保证不进包）`);
+  }
 }
 
 process.on('exit', restore);

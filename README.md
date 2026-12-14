@@ -99,7 +99,7 @@ npm run dev
 | --- | --- |
 | `npm run dev` | 启动开发服务器 |
 | `npm run build` | 类型检查通过后打包到 `dist/` |
-| `npm run build:web` | 构建可以公开的网页版：构建期间把第三方谱面挪出 `charts/`，产物在 `dist/` |
+| `npm run build:web` | 构建可以公开的网页版：把 `charts/` 里除默认谱面外的 `.pez` 临时挪走，产物在 `dist/` |
 | `npm run preview` | 预览打包产物 |
 | `npm run check` | 只做类型检查（`tsc --noEmit`） |
 | `npm run check:judgment` | 判定层自检（评级边界与计分公式） |
@@ -113,7 +113,7 @@ npm run dev
 | `npm run exe` | 打 Windows 安装程序（产物在 `dist-exe/`） |
 | `npm run linux` | 打 Linux AppImage（只能在 Linux 上打） |
 | `npm run mobile:sync` | 构建网页 + 同步到 Capacitor 原生工程 |
-| `npm run notes -- --tag v3.0.9` | 在终端预览某个版本的 Release 说明 |
+| `npm run notes -- --tag v3.1.0` | 在终端预览某个版本的 Release 说明 |
 
 ## 操作
 
@@ -243,7 +243,7 @@ npm run server
 **安全提醒**：服务本身只有 HTTP，没有内置 HTTPS。公网部署建议套一层 HTTPS 反代；
 不要把常用密码直接用作 hyw 密码。
 
-### 邮件找回密码（SMTP）
+### 邮件验证码（SMTP）
 
 注册、绑定邮箱、删除账号和找回密码都需要服务器能发邮件。复制模板并填入 SMTP 信息：
 
@@ -364,6 +364,10 @@ npm run mobile:sync    # 构建并同步 Capacitor 工程，再用 Android Studi
 桌面版安装出来的文件夹叫 `hyw`；安装包本身带平台后缀。安装程序可以选安装目录，
 卸载时默认保留用户数据（成绩、谱面库）。
 
+**第三方谱面不会公开**：`npm run build:web` 和 `npm run exe` / `npm run linux` 构建期间会把
+`charts/` 里除 `多呀2.0.pez` 之外的所有 `.pez` 临时挪走；账号服务的静态托管也只放行文件名
+含 `多呀2.0` 的 `.pez`，其它 `.pez` 一律返回 404。CI 的 Android / Windows / Linux 包检查同样只允许默认谱面。
+
 ### CI 出包
 
 推 `v*` 标签会触发「打包 App」工作流：
@@ -390,7 +394,7 @@ npm run mobile:sync    # 构建并同步 Capacitor 工程，再用 Android Studi
 - 版本号跟着打包产物走：网页开发版永远是仓库最新，不单独发版本；
 - 发版前把 `package.json` / `package-lock.json` / `server/index.mjs` 的版本号改成同一个；
 - 在 `CHANGELOG.md` 增加 `## vX.Y.Z — 日期` 小节，标题格式不要改，`tools/release-notes.mjs` 靠它取正文；
-- 本地预览 Release 说明：`npm run notes -- --tag v3.0.9`。
+- 本地预览 Release 说明：`npm run notes -- --tag v3.1.0`。
 
 ## 项目结构
 

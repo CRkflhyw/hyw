@@ -24,7 +24,7 @@
 import { createServer } from 'node:http';
 import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
-import { dirname, extname, join, resolve, sep } from 'node:path';
+import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createMailer } from './mail.mjs';
 import { openStore } from './store.mjs';
@@ -32,7 +32,7 @@ import { openStore } from './store.mjs';
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 /** 客户端版本，/api/health 报出去，方便手机端确认连的是不是同一台服务器 */
-const VERSION = '3.0.9';
+const VERSION = '3.1.0';
 /** 登录有效期 */
 const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 /** 请求体上限：成绩对象只有几百字节，64KB 已经很宽松 */
@@ -45,7 +45,7 @@ const RATE_WINDOW_MS = 10 * 60 * 1000;
 
 /**
  * 邮箱就是账号名：允许常见的 local-part 字符和域名，不追求 RFC 的边角情况。
- * 不做邮箱验证（不发验证码），只是把邮箱当作不会重名的登录名。
+ * 注册 / 绑定 / 删除账号都会往邮箱发 6 位验证码；邮箱统一小写存储。
  */
 const EMAIL_RE = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 const MAX_EMAIL = 254;
@@ -117,7 +117,7 @@ export function startScoreServer(options = {}) {
     log,
   });
   if (!mailer.configured) {
-    log('邮件找回未配置：复制 server/mail.example.json 为 server/mail.json 并填 SMTP 授权码（或设 HYW_SMTP_* 环境变量）');
+    log('邮件验证码未配置：复制 server/mail.example.json 为 server/mail.json 并填 SMTP 授权码（注册 / 绑定 / 删除 / 找回都需要，或设 HYW_SMTP_* 环境变量）');
   }
 
   /** 密码散列：scrypt + 每条自己的盐 */
@@ -214,6 +214,11 @@ export function startScoreServer(options = {}) {
       throw Object.assign(new Error(`刚发过验证码，${wait} 秒后再试`), { status: 429 });
     }
     codeSentAt.set(cooldownKey, now);
+    if (codeSentAt.size > 5000) {
+      for (const [key, at] of codeSentAt) {
+        if (now - at >= CODE_COOLDOWN_MS) codeSentAt.delete(key);
+      }
+    }
 
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
     store.replaceEmailCode({
@@ -313,6 +318,12 @@ export function startScoreServer(options = {}) {
     const recent = (attempts.get(key) ?? []).filter((at) => now - at < RATE_WINDOW_MS);
     recent.push(now);
     attempts.set(key, recent);
+    // 长时间运行后把过期的 key 清掉，别让限速表无限长
+    if (attempts.size > 5000) {
+      for (const [k, list] of attempts) {
+        if (!list.some((at) => now - at < RATE_WINDOW_MS)) attempts.delete(k);
+      }
+    }
     return recent.length > max;
   }
 
@@ -391,7 +402,7 @@ export function startScoreServer(options = {}) {
 
   /**
    * 托管 dist/ 里的网页版：/api 以外的请求都走这里，找不到文件就回退 index.html。
-   * 第三方谱面（Algebra）就算混进了 dist 也绝不下发 —— 仓库规定它不能公开。
+   * 公开下发的 .pez 只允许默认谱面（多呀2.0）；第三方或临时放进 dist 的谱面一律 404。
    */
   async function serveStatic(req, res, url) {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -414,7 +425,7 @@ export function startScoreServer(options = {}) {
       sendError(res, 403, '不许出去');
       return;
     }
-    if (/algebra/i.test(file)) {
+    if (extname(file).toLowerCase() === '.pez' && !basename(file).includes('多呀2.0')) {
       sendError(res, 404, '没有这个文件');
       return;
     }

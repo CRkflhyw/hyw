@@ -226,7 +226,9 @@ async function main() {
     }
   });
 
-  // 桌面版自带本机成绩服务：注册 / 登录 / 云成绩开箱就能用，不用另开终端跑 npm run server。
+  // 桌面版自带本机成绩服务：登录已有账号 / 云成绩不用另开终端跑 npm run server。
+  // 注册 / 绑定 / 删除 / 找回都要邮箱验证码，所以本机服务要有 SMTP 配置才能发信；
+  // 默认连官方服务器（那边已配置发信），本机服务是离线 / 自建时的备选。
   // 8090 被占（比如已经手动起了一个）就跳过。server 目录通过 extraResources 放在 asar 外面，能直接 import。
   let scoreService = null;
   let localServerNote = process.env.HYW_NO_LOCAL_SERVER === '1' ? 'disabled' : 'started';
