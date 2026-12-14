@@ -3,7 +3,7 @@
  * 公网上的一整套：成绩服务（默认 8090）+ 端口分流器（默认 25567）。
  *
  * 开机由 Windows 计划任务拉起来（见 README「账号与云同步」），也可以手动 `npm run public`。
- * frpc 的 25565 隧道指向分流器，于是玩家能用 http://domain:25565/api 注册、登录、同步成绩，
+ * 内网穿透的 25565 隧道指向分流器，于是玩家能用 http://domain:25565/api 注册、登录、同步成绩，
  * 同时原本的 Minecraft 隧道照常可用。
  *
  * 8090 被占（比如 dev server 先起了自带的那份）就沿用现成的，只起分流器 ——
@@ -25,7 +25,7 @@ const PUBLIC_ORIGIN = (process.env.HYW_PUBLIC_URL ?? 'http://domain:25565').repl
 let scoreService = null;
 try {
   // 绑 0.0.0.0：同一个 WiFi 的手机可以用 http://本机IP:8090/ 直接打开网页版（页面和 /api 同源）。
-  // 公网入口仍然走 frp → 分流器 → 127.0.0.1:8090，不依赖这个绑定地址。
+  // 公网入口仍然走隧道 → 分流器 → 127.0.0.1:8090，不依赖这个绑定地址。
   scoreService = await startScoreServer({ port: PORT, host: '0.0.0.0' });
   console.log(`✔ 成绩服务 0.0.0.0:${PORT}（本机 http://127.0.0.1:${PORT}/api）  数据 ${scoreService.dbPath}`);
 } catch (err) {

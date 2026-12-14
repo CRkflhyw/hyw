@@ -99,7 +99,7 @@
   公开网页版用 `npm run build:web` 构建（构建期间把第三方谱面挪走，服务端也会拒绝下发 Algebra）。
 - **公共服务开机常驻**：Windows 计划任务 `hyw-public-server` 会在开机时把成绩服务和端口分流器
   一起拉起来（进程挂了 5 秒后自动重来），不用再手动开终端；日志在 `server/public.log`。
-- **公网入口和 Minecraft 共用一个端口**：那台 frp 服务端只放行 25565，所以加了协议分流器
+- **公网入口和 Minecraft 共用一个端口**：公网隧道当时只放行 25565，所以加了协议分流器
   （`server/gateway.mjs`）—— HTTP 请求转给成绩服务，其余流量照旧转给 Minecraft。
 - **手机端放行明文 HTTP**：官方服务是自建的、只有 HTTP，Android 9+ 和 iOS 的 ATS 默认会拦掉。
   现在打包时会自动给 Android 清单加 `usesCleartextTraffic`、给 iOS 的 Info.plist 加 ATS 例外，

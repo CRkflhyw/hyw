@@ -1,7 +1,7 @@
-# 公网部署（不再依赖 frp）
+# 公网部署（不再依赖内网穿透）
 
 目标：把**网页版 + 账号 / 云成绩服务**放到一台公网服务器上，玩家直接打开地址就能用，
-不用本机常驻、不用 frp、不用 VPN。
+不用本机常驻、不用内网穿透、不用 VPN。
 
 网页和 API 在同一个进程、同一个域名下，所以不需要处理跨域；数据是 SQLite，
 账号、会话、成绩、密码重置都在这一个 `data.db` 里。
@@ -88,19 +88,20 @@ node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('
 - 桌面版 / 手机版：在「设置 → 服务器地址」填 `https://你的域名`（没有 HTTPS 就填
   `http://服务器IP:8090`）；
 - 以后打新包时构建设 `VITE_HYW_API=https://你的域名/api`，安装后默认就连新服务器；
-- 旧的 frp 入口可以继续留着给老客户端和 Minecraft 用，但新网页不再经过它；
-  确认所有客户端都切到新地址后，再考虑停掉 frp 的 HTTP / 账号部分。
+- 旧的隧道入口可以继续留着给老客户端和 Minecraft 用，但新网页不再经过它；
+  确认所有客户端都切到新地址后，再考虑停掉旧隧道的 HTTP / 账号部分。
 
-### 切换完成后停掉 harmoon / frp
+### 切换完成后停掉旧的内网穿透入口
 
 新站验证无误、并且确认不再需要旧入口后，在**旧电脑**上执行：
 
 ```powershell
 Stop-ScheduledTask -TaskName hyw-public-server
-Stop-ScheduledTask -TaskName hyw-frp-tunnel
+# 旧隧道任务按实际名字停（Get-ScheduledTask | Where-Object TaskName -like 'hyw-*' 查一下）
+Stop-ScheduledTask -TaskName <旧隧道任务名>
 ```
 
-`hyw-frp-tunnel` 同时承载 Minecraft 的 25565 隧道；停之前确认 Minecraft 那边不再需要这个入口。
+旧隧道任务同时承载 Minecraft 的 25565 隧道；停之前确认 Minecraft 那边不再需要这个入口。
 以后想彻底删除开机任务，再用 `Unregister-ScheduledTask ... -Confirm:$false`。
 新网页和新 API 都在公网服务器上，不依赖这两个任务。
 

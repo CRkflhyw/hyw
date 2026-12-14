@@ -35,7 +35,7 @@ jobs:
             echo "::error::没有配置 HYW_API_URL Secret。请先在仓库 Settings → Secrets and variables → Actions 里加 HYW_API_URL（例如 https://你的域名/api），否则打出来的包装上连不上账号服务器。"
             exit 1
           fi
-          echo "::notice::发布包默认服务器：$API_URL"
+          echo "::notice::已从 HYW_API_URL 注入发布包默认服务器（值不打印）"
 
   android:
     name: Android APK
@@ -221,7 +221,7 @@ jobs:
             exit 1
           fi
           printf '%s\n' "$URL" > hyw_web.txt
-          echo "::notice::hyw_web.txt = $URL"
+          echo "::notice::hyw_web.txt 已生成（值不打印）"
 
       - name: 发 Release（只在推 tag 时跑）
         if: github.ref_type == 'tag'

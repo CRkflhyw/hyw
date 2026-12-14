@@ -276,14 +276,14 @@ cp server/mail.example.json server/mail.json
 
 ### 部署到公网
 
-把网页 + 账号服务 + SQLite 一起放到公网服务器，网页和 API 同源，不再依赖本机、frp 或 VPN。
+把网页 + 账号服务 + SQLite 一起放到公网服务器，网页和 API 同源，不再依赖本机、隧道或 VPN。
 步骤见 [`deploy/README.md`](deploy/README.md)：
 
 - **Docker / Compose**：`docker compose up -d --build`；有域名时用 Caddy 自动 HTTPS；
 - **systemd + Node 24**：`deploy/hyw.service`，数据目录和配置文件路径按需修改；
 - 公开的 Docker 镜像 / 部署包同样**不包含** `server/mail.json`，发信配置在服务器上单独放。
 
-旧的 frp / 端口分流器方案只作为迁移前的临时入口：`npm run public` 起「成绩服务 + 分流器」，
+旧的隧道 / 端口分流器方案只作为迁移前的临时入口：`npm run public` 起「成绩服务 + 分流器」，
 分流器同时处理 HTTP 和 Minecraft 流量。
 
 ## 导入谱面

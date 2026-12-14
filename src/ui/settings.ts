@@ -25,9 +25,9 @@ export interface Settings {
  * 想换成自己的服务器：构建时设 `VITE_HYW_API=http://你的地址/api`，
  * 或者在「设置 → 服务器地址」里手填（手填的优先）。
  *
- * 为什么是 IP 而不是域名：这台 frp 服务端的域名没备案，腾讯云会把 HTTP 请求拦成
- * 「网站未完成备案」页面；服务本身也只有明文 HTTP（原因见 README「账号与云同步」）。
- * 官方入口靠 frp 的 25565 隧道出来，同一端口上还跑着 Minecraft，分流器见 server/gateway.mjs。
+ * 为什么是 IP 而不是域名：公网入口的域名没备案，云厂商会把 HTTP 请求拦成「网站未完成备案」页面；
+ * 服务本身也只有明文 HTTP（原因见 README「账号与云同步」）。
+ * 官方入口走 IP + 25565 端口，同一端口上还跑着 Minecraft，分流器见 server/gateway.mjs。
  */
 const OFFICIAL_SERVER = (
   (import.meta.env.VITE_HYW_API as string | undefined)?.trim() || 'http://domain:25565/api'
