@@ -25,10 +25,10 @@ export interface Settings {
  * 想换成自己的服务器：构建时设 `VITE_HYW_API=http://你的地址/api`，
  * 或者在「设置 → 服务器地址」里手填（手填的优先）。
  *
- * 官方服务走域名 + HTTPS（https://crkflry.com/api），网页版和接口同源。
+ * 官方服务走域名 + HTTPS（https://crkflry.me/api），网页版和接口同源。
  */
 const OFFICIAL_SERVER = (
-  (import.meta.env.VITE_HYW_API as string | undefined)?.trim() || 'https://crkflry.com/api'
+  (import.meta.env.VITE_HYW_API as string | undefined)?.trim() || 'https://crkflry.me/api'
 ).replace(/\/+$/, '');
 
 export function defaultServerUrl(): string {
