@@ -15,8 +15,8 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const REPO_URL = `https://github.com/${process.env.GITHUB_REPOSITORY ?? 'CRkflhyw/hyw'}`;
-/** 网页地址：优先 HYW_PUBLIC_URL，其次从 API 地址去掉 /api；都没有才用占位符 */
-const WEB_URL = (process.env.HYW_PUBLIC_URL ?? process.env.VITE_HYW_API ?? 'http://domain:25565/api')
+/** 网页地址：优先 HYW_PUBLIC_URL，其次从 API 地址去掉 /api；都没有才用官方域名 */
+const WEB_URL = (process.env.HYW_PUBLIC_URL ?? process.env.VITE_HYW_API ?? 'https://crkflry.com/api')
   .replace(/\/api\/?$/i, '')
   .replace(/\/+$/, '');
 

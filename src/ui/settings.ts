@@ -25,12 +25,10 @@ export interface Settings {
  * 想换成自己的服务器：构建时设 `VITE_HYW_API=http://你的地址/api`，
  * 或者在「设置 → 服务器地址」里手填（手填的优先）。
  *
- * 为什么是 IP 而不是域名：公网入口的域名没备案，云厂商会把 HTTP 请求拦成「网站未完成备案」页面；
- * 服务本身也只有明文 HTTP（原因见 README「账号与云同步」）。
- * 官方入口走 IP + 25565 端口，同一端口上还跑着 Minecraft，分流器见 server/gateway.mjs。
+ * 官方服务走域名 + HTTPS（https://crkflry.com/api），网页版和接口同源。
  */
 const OFFICIAL_SERVER = (
-  (import.meta.env.VITE_HYW_API as string | undefined)?.trim() || 'http://domain:25565/api'
+  (import.meta.env.VITE_HYW_API as string | undefined)?.trim() || 'https://crkflry.com/api'
 ).replace(/\/+$/, '');
 
 export function defaultServerUrl(): string {

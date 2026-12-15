@@ -62,7 +62,7 @@ Phigros 谱面预览与游玩：导入 `.pez` 谱面包，让谱面自己跑一�
 
 | 平台 | 下载 | 说明 |
 | --- | --- | --- |
-| 网页版 | [http://domain:25565/](http://domain:25565/) | 浏览器打开就能玩，不用安装；账号和安装版共用同一个服务 |
+| 网页版 | [https://crkflry.com/](https://crkflry.com/) | 浏览器打开就能玩，不用安装；账号和安装版共用同一个服务 |
 | Windows | [最新的 `hyw-*-win-setup.exe`](https://github.com/CRkflhyw/hyw/releases/latest) | NSIS 安装程序：双击安装，可以选安装目录；装完从桌面 / 开始菜单打开（约 120 MB） |
 | Linux | [Releases 里的 `hyw-*-linux.AppImage`](https://github.com/CRkflhyw/hyw/releases) | 免安装：`chmod +x` 后直接运行；没有 FUSE 可以用 `--appimage-extract`（约 122 MB） |
 | Android | [Releases 里的 `hyw-*.apk`](https://github.com/CRkflhyw/hyw/releases) | 手机开「允许安装未知来源」直接装。默认是 debug 签名，覆盖安装前要先卸载旧版（约 6.7 MB） |
@@ -146,7 +146,7 @@ npm run dev
 ### 官方服务器
 
 打包出来的桌面版和手机版默认连官方公共服务器（构建时由 CI 从 `HYW_API_URL` 注入，
-源码里是脱敏占位符）；官方网页版和接口同源。三端填同一个地址就能登录同一个账号。
+源码里默认是 `https://crkflry.com/api`）；官方网页版和接口同源。三端填同一个地址就能登录同一个账号。
 
 同一个账号在三端登录后，成绩会在同步时合并：
 

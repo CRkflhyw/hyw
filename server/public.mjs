@@ -3,8 +3,8 @@
  * 公网上的一整套：成绩服务（默认 8090）+ 端口分流器（默认 25567）。
  *
  * 开机由 Windows 计划任务拉起来（见 README「账号与云同步」），也可以手动 `npm run public`。
- * 内网穿透的 25565 隧道指向分流器，于是玩家能用 http://domain:25565/api 注册、登录、同步成绩，
- * 同时原本的 Minecraft 隧道照常可用。
+ * 旧入口把 25565 隧道指向分流器，玩家曾用旧的 25565 地址注册、登录、同步成绩，
+ * 同时原本的 Minecraft 隧道照常可用。迁到 https://crkflry.com/ 后这个脚本只作旧入口备份。
  *
  * 8090 被占（比如 dev server 先起了自带的那份）就沿用现成的，只起分流器 ——
  * 数据库虽然是 SQLite，但分数 / 注册还是统一走一个实例，避免两边各写各的。
@@ -20,7 +20,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.HYW_PORT ?? 8090);
 const GATEWAY_PORT = Number(process.env.HYW_GATEWAY_PORT ?? 25567);
 /** 对外地址（网页版和接口共用这个源），只用于打印提示；客户端的默认值在 src/ui/settings.ts 里 */
-const PUBLIC_ORIGIN = (process.env.HYW_PUBLIC_URL ?? 'http://domain:25565').replace(/\/+$/, '');
+const PUBLIC_ORIGIN = (process.env.HYW_PUBLIC_URL ?? 'https://crkflry.com').replace(/\/+$/, '');
 
 let scoreService = null;
 try {
