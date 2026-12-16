@@ -292,7 +292,11 @@ function parseNote(
   const visibleBeats =
     visibleTime === undefined || visibleTime === null || visibleTime >= VISIBLE_ALWAYS
       ? Infinity
-      : time.beatsAt(time.secondsAt(startBeats) - visibleTime);
+      : visibleTime < 0
+        ? // 负数 visibleTime 是作者故意让音符整段不出现；用一个永远到不了的拍数，
+          // 不能直接算成「start 之后多少拍」，否则长按条中途又会冒出来
+          Number.MAX_VALUE
+        : time.beatsAt(time.secondsAt(startBeats) - visibleTime);
 
   return {
     type: data.type as NoteType,
@@ -304,7 +308,7 @@ function parseNote(
     size: data.size ?? 1,
     // 实测数据里 1 表示上方；文档注明 2 表示下方，0 也按下处理
     above: data.above === 1,
-    alpha: (data.alpha ?? 255) / 255,
+    alpha: Math.min(1, Math.max(0, (data.alpha ?? 255) / 255)),
     isFake: data.isFake === 1,
     visibleBeats,
   };
@@ -374,7 +378,9 @@ function typewriterAt(e: TextKeyframe, beats: number): string {
   const span = e.endBeats - e.startBeats;
   if (span <= 0 || e.endText.length <= 1) return e.endText;
   const progress = Math.min(Math.max((beats - e.startBeats) / span, 0), 1);
-  const index = Math.floor(e.ease(progress) * (e.endText.length - 1));
+  // 弹性 / 回弹缓动会冲出 0~1，不夹一下会切出负下标或整段提前显示
+  const eased = Math.min(1, Math.max(0, e.ease(progress)));
+  const index = Math.floor(eased * (e.endText.length - 1));
   return e.endText.slice(0, index + 1);
 }
 

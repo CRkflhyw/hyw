@@ -106,6 +106,7 @@ npm run dev
 | `npm run check:text` | 文字事件自检（显示时长、清除、打字机） |
 | `npm run check:server` | 账号服务自检（注册 / 登录 / 上传比较 / 跨账号隔离 / 鉴权 / CORS） |
 | `npm run check:mail` | SMTP 客户端自检（不连真服务器，用假 SMTP 断言协议流程） |
+| `npm run check:clock` | 歌曲时钟自检（偏移后暂停 / 继续 / seek 的时间位置） |
 | `npm run check:gateway` | 端口分流器自检（HTTP / Minecraft 两种流量、拆包） |
 | `npm run check:mobile` | 手机端补丁自检（横屏 + 明文 HTTP，注入与幂等） |
 | `npm run server` | 单独起账号 / 云成绩服务（默认 8090） |
@@ -113,7 +114,7 @@ npm run dev
 | `npm run exe` | 打 Windows 安装程序（产物在 `dist-exe/`） |
 | `npm run linux` | 打 Linux AppImage（只能在 Linux 上打） |
 | `npm run mobile:sync` | 构建网页 + 同步到 Capacitor 原生工程 |
-| `npm run notes -- --tag v3.1.0` | 在终端预览某个版本的 Release 说明 |
+| `npm run notes -- --tag v3.1.1` | 在终端预览某个版本的 Release 说明 |
 
 ## 操作
 
@@ -394,7 +395,7 @@ npm run mobile:sync    # 构建并同步 Capacitor 工程，再用 Android Studi
 - 版本号跟着打包产物走：网页开发版永远是仓库最新，不单独发版本；
 - 发版前把 `package.json` / `package-lock.json` / `server/index.mjs` 的版本号改成同一个；
 - 在 `CHANGELOG.md` 增加 `## vX.Y.Z — 日期` 小节，标题格式不要改，`tools/release-notes.mjs` 靠它取正文；
-- 本地预览 Release 说明：`npm run notes -- --tag v3.1.0`。
+- 本地预览 Release 说明：`npm run notes -- --tag v3.1.1`。
 
 ## 项目结构
 

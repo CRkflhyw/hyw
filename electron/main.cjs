@@ -11,7 +11,7 @@
  * - `HYW_SMOKE=1` 时启动后把页面里的状态打出来就退出，用于在无人值守环境里验证打包结果。
  */
 const { app, BrowserWindow, Menu, ipcMain, protocol, net, screen, shell } = require('electron');
-const { join, normalize } = require('node:path');
+const { join, normalize, sep } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } = require('node:fs');
 
@@ -84,10 +84,11 @@ function fileFor(requestUrl) {
   let rel = decodeURIComponent(pathname);
   if (rel === '/' || rel === '') rel = '/index.html';
   const file = normalize(join(DIST, rel));
-  // 防目录穿越：解析后的路径必须还在 dist 里；
+  const root = normalize(DIST);
+  // 防目录穿越：解析后的路径必须在 dist 目录里，且不能只是同前缀的兄弟目录（dist2 之类）；
   // 文件不存在也要返回 null —— 否则 app://hyw/imports/... 会被这里抢先接走，
   // 变成一个读不到的 dist 路径（表现就是导入的谱面加载不出来）
-  return file.startsWith(normalize(DIST)) && existsSync(file) ? file : null;
+  return (file === root || file.startsWith(root + sep)) && existsSync(file) ? file : null;
 }
 
 /** 导入的谱面存这儿：userData 下的 charts 目录（真文件夹，文件管理器里能看到） */
@@ -97,7 +98,7 @@ function CHARTS_DIR() {
 
 /** 只留文件名，挡掉路径分隔符和 ..，并且必须以 .pez 结尾 */
 function safeChartFileName(name) {
-  const base = String(name).replace(/^.*[\/]/, '').trim();
+  const base = String(name).replace(/^.*[\\/]/, '').trim();
   if (base === '' || base.includes('..')) return null;
   const withExt = /.pez$/i.test(base) ? base : `${base}.pez`;
   return /[<>:"|?*]/.test(withExt) ? null : withExt;

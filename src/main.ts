@@ -130,6 +130,15 @@ function escapeHtml(s: string): string {
   return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 }
 
+/** 焦点在输入框里时，不要把这些按键当成游戏快捷键（比如密码里的空格） */
+function isEditableEvent(event: Event): boolean {
+  const el = event.target as HTMLElement | null;
+  if (!el || typeof el !== 'object') return false;
+  if (el.isContentEditable) return true;
+  const tag = String(el.tagName ?? '').toUpperCase();
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+}
+
 // —————————————— 画面切换 ——————————————
 
 function showScreen(next: Screen): void {
@@ -141,6 +150,10 @@ function showScreen(next: Screen): void {
   if (next === 'play') app.ticker.start();
   else app.ticker.stop();
   if (next !== 'play') $('pause-overlay').hidden = true;
+  if (next !== 'settings' && calibration.phase === 'running') {
+    calibration.cancel();
+    $('calib-status').textContent = '校准已取消。';
+  }
   if (next === 'play') syncPauseUi();
   if (next === 'settings') refreshSettingsUi();
   if (next === 'account') refreshAccountUi();
@@ -210,12 +223,12 @@ function updateChartInfo(): void {
     <div class="sub">${escapeHtml(chart.meta.charter)}</div>
     <div class="dim">${escapeHtml(chart.meta.composer)}</div>
     <div class="dim">${chart.totalNotes} 音符 · ${bpm} BPM</div>
-    <div class="dim">${bestLine}</div>
+    <div class="dim">${escapeHtml(bestLine)}</div>
   `
     : `
     <div class="sub">${escapeHtml(chart.meta.charter)} · ${escapeHtml(chart.meta.composer)}</div>
     <div class="sub">${chart.lines.length} 条判定线 · ${chart.totalNotes} 音符 · 最大连击 ${chart.maxCombo} · ${bpm} BPM</div>
-    <div class="dim">${escapeHtml(chartName)} · ${beats.toFixed(1)} 拍 · 偏移 ${(settings.offset * 1000).toFixed(0)}ms · ${bestLine}</div>
+    <div class="dim">${escapeHtml(chartName)} · ${beats.toFixed(1)} 拍 · 偏移 ${(settings.offset * 1000).toFixed(0)}ms · ${escapeHtml(bestLine)}</div>
   `;
   infoEl.hidden = false;
   updateInfoFade();
@@ -298,6 +311,8 @@ function renderChartList(): void {
 
 /** 详情页正在显示的那一项（删除按钮要用） */
 let detailEntry: LibraryEntry | null = null;
+/** 连续点两张谱面时，只让最后一次打开的请求提交结果 */
+let chartDetailRequest = 0;
 
 function factRow(label: string, value: string): string {
   return `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`;
@@ -308,6 +323,7 @@ function factRow(label: string, value: string): string {
  * 曲绘和信息先出来，按下「开始」再解码，详情页才不会卡一下。
  */
 async function openChartDetail(entry: LibraryEntry): Promise<void> {
+  const requestId = ++chartDetailRequest;
   detailEntry = entry;
   showScreen('chart');
 
@@ -328,8 +344,15 @@ async function openChartDetail(entry: LibraryEntry): Promise<void> {
   try {
     const res = await fetch(entry.url);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    await prepareChartBuffer(await res.arrayBuffer(), `${entry.name}.pez`);
+    if (requestId !== chartDetailRequest) return;
+    const committed = await prepareChartBuffer(
+      await res.arrayBuffer(),
+      `${entry.name}.pez`,
+      () => requestId === chartDetailRequest,
+    );
+    if (!committed) return;
   } catch (err) {
+    if (requestId !== chartDetailRequest) return;
     $('chart-detail-status').textContent = `读取失败：${err instanceof Error ? err.message : String(err)}`;
     return;
   }
@@ -337,8 +360,9 @@ async function openChartDetail(entry: LibraryEntry): Promise<void> {
 
   $('chart-name').textContent = chart.meta.name;
   $('chart-sub').textContent = `${chart.meta.level} · ${chart.meta.charter} · ${chart.meta.composer}`;
-  const minutes = Math.floor(chart.durationSeconds / 60);
-  const seconds = Math.round(chart.durationSeconds % 60);
+  const totalSeconds = Math.max(0, Math.round(chart.durationSeconds));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
   $('chart-facts').innerHTML = [
     factRow('难度', chart.meta.level),
     factRow('谱师', chart.meta.charter),
@@ -363,10 +387,12 @@ async function openChartDetail(entry: LibraryEntry): Promise<void> {
     coverEmpty.textContent = '这个谱面包里没有曲绘';
   }
 
-  $('chart-detail-status').textContent = settings.demoMode
-    ? '现在开着演示模式：开始之后只播放、不判定。'
-    : '';
-  $<HTMLButtonElement>('chart-start').disabled = false;
+  $('chart-detail-status').textContent = pendingAudio
+    ? settings.demoMode
+      ? '现在开着演示模式：开始之后只播放、不判定。'
+      : ''
+    : '这个谱面包里没有音频，无法播放。';
+  $<HTMLButtonElement>('chart-start').disabled = !pendingAudio;
 }
 
 // —————————————— 加载谱面 ——————————————
@@ -385,14 +411,18 @@ let pendingAudio: ArrayBuffer | null = null;
 let audioDecodedFor: string | null = null;
 
 /** 解包 + 解析 + 贴图 + 曲绘。不解音频（那是 startPlaying 的事）。 */
-async function prepareChartBuffer(buffer: ArrayBuffer, sourceName: string): Promise<void> {
+async function prepareChartBuffer(
+  buffer: ArrayBuffer,
+  sourceName: string,
+  isCurrent?: () => boolean,
+): Promise<boolean> {
   if (!isPez(buffer)) throw new Error('这不是 .pez 文件（ZIP 头不对）');
 
   const pkg = loadPez(buffer);
 
   // 谱面包里带了宽高比就用它，否则按 RPE 的设计画布 1.5
   const declaredAspect = Number(pkg.info.aspectRatio ?? pkg.info.AspectRatio);
-  playfieldAspect =
+  const nextAspect =
     Number.isFinite(declaredAspect) && declaredAspect > 0.5 && declaredAspect < 4
       ? declaredAspect
       : DEFAULT_PLAYFIELD_ASPECT;
@@ -400,6 +430,11 @@ async function prepareChartBuffer(buffer: ArrayBuffer, sourceName: string): Prom
 
   // 判定线贴图：自制谱大量用图片当判定线，不加载的话全都会变成白条
   const textures = await loadLineTextures(parsed, pkg.files);
+  if (isCurrent && !isCurrent()) {
+    disposeLineTextures(textures);
+    return false;
+  }
+  playfieldAspect = nextAspect;
   if (lineTextures) disposeLineTextures(lineTextures);
   lineTextures = textures;
 
@@ -412,7 +447,13 @@ async function prepareChartBuffer(buffer: ArrayBuffer, sourceName: string): Prom
   input.reset();
   clock.pause();
 
-  const audioBytes = pkg.audioName ? (pkg.files.get(pkg.audioName)!.buffer as ArrayBuffer) : null;
+  const audioView = pkg.audioName ? pkg.files.get(pkg.audioName) : undefined;
+  const audioBytes = audioView
+    ? (audioView.buffer.slice(
+        audioView.byteOffset,
+        audioView.byteOffset + audioView.byteLength,
+      ) as ArrayBuffer)
+    : null;
   pendingAudio = audioBytes;
   audioDecodedFor = null;
 
@@ -429,6 +470,7 @@ async function prepareChartBuffer(buffer: ArrayBuffer, sourceName: string): Prom
   updateLayout();
   updateChartInfo();
   renderGameHud(true);
+  return true;
 }
 
 /** 拖进来 / 选进来的谱面：先存进谱面库，再打开详情页（点「开始」才进游戏） */
@@ -461,12 +503,24 @@ async function importChartFile(file: File): Promise<void> {
 /** 从详情页（或重打）开始：这时候才解码音频，然后切到游玩画面 */
 async function startPlaying(): Promise<void> {
   if (!chart) return;
-  if (pendingAudio && audioDecodedFor !== chartName) {
+  if (!pendingAudio) {
+    setStatus('这个谱面包里没有音频，无法播放', 'error');
+    $('chart-detail-status').textContent = '这个谱面包里没有音频，无法播放。';
+    return;
+  }
+  if (audioDecodedFor !== chartName) {
     setStatus('正在解码音频…');
-    await clock.decode(pendingAudio);
+    try {
+      await clock.decode(pendingAudio);
+    } catch (err) {
+      setStatus('');
+      $('chart-detail-status').textContent =
+        `音频解码失败：${err instanceof Error ? err.message : String(err)}`;
+      return;
+    }
     audioDecodedFor = chartName;
   }
-  setStatus(pendingAudio ? '' : '这个谱面包里没有音频，只能看谱面', pendingAudio ? 'info' : 'error');
+  setStatus('');
 
   applyPlayMode();
   paused = false;
@@ -609,7 +663,7 @@ async function resumeGame(): Promise<void> {
     clock.seek(0);
     restartSession();
   }
-  clock.play(clock.seconds);
+  clock.play();
   syncPauseUi();
   updateChartInfo();
   renderGameHud(true);
@@ -749,7 +803,7 @@ calibration.onChange = () => {
 };
 
 function applyOffset(seconds: number): void {
-  settings.offset = Math.round(seconds * 1000) / 1000;
+  settings.offset = Math.min(0.5, Math.max(-0.5, Math.round(seconds * 1000) / 1000));
   clock.offset = settings.offset;
   saveSettings();
   $<HTMLInputElement>('offset-input').value = String(Math.round(settings.offset * 1000));
@@ -809,6 +863,7 @@ $('screen-settings').addEventListener('pointerdown', (event) => {
 });
 // 校准中按空格也算一下，桌面上不用老挪鼠标
 window.addEventListener('keydown', (event) => {
+  if (isEditableEvent(event)) return;
   if (screen === 'settings' && event.code === 'Space' && calibration.phase === 'running') {
     event.preventDefault();
     calibration.tap();
@@ -997,10 +1052,15 @@ async function submitAccount(): Promise<void> {
     else await account.register(identifier, password, code);
     $<HTMLInputElement>('account-code').value = '';
     setAccountMessage(`${action}成功，正在同步成绩…`, 'ok');
-    const summary = await syncScores();
-    setAccountMessage(`${action}成功，${summary}`, 'ok');
     refreshAccountUi();
     updateAccountUi();
+    try {
+      const summary = await syncScores();
+      setAccountMessage(`${action}成功，${summary}`, 'ok');
+    } catch (err) {
+      const message = err instanceof ApiError ? err.message : err instanceof Error ? err.message : String(err);
+      setAccountMessage(`${action}成功，但同步失败：${message}`, 'error');
+    }
   } catch (err) {
     const message = err instanceof ApiError ? err.message : err instanceof Error ? err.message : String(err);
     setAccountMessage(`${action}失败：${message}`);
@@ -1328,6 +1388,8 @@ $('file').addEventListener('change', (event) => {
   const target = event.target as HTMLInputElement;
   const file = target.files?.[0];
   if (file) void importChartFile(file);
+  // 清掉选择，才能再次选同一个文件触发 change（比如改完谱面重新导入）
+  target.value = '';
 });
 
 /**
@@ -1376,6 +1438,7 @@ document.body.addEventListener('drop', (event) => {
 });
 
 window.addEventListener('keydown', (event) => {
+  if (isEditableEvent(event)) return;
   if (event.code === 'Space' && screen !== 'settings') {
     event.preventDefault();
     if (screen === 'play') {
@@ -1395,11 +1458,11 @@ window.addEventListener('keydown', (event) => {
     else void resumeGame();
   } else if (event.key === 'ArrowLeft' && !clock.isPlaying) {
     // 检查谱面用：界面上没有进度条了，键盘还留着跳时间的口子
-    clock.seek(clock.seconds - 5);
+    clock.seek(clock.rawSeconds - 5);
     restartSession();
     updateChartInfo();
   } else if (event.key === 'ArrowRight' && !clock.isPlaying) {
-    clock.seek(clock.seconds + 5);
+    clock.seek(clock.rawSeconds + 5);
     restartSession();
     updateChartInfo();
   }
@@ -1561,14 +1624,15 @@ window.hyw = {
   },
   start: () => startPlaying(),
   seek(seconds: number): void {
-    clock.seek(seconds);
+    // 调试接口里的秒数按歌曲时间算（和 renderAt 一致），seek 内部用的是原始音频位置
+    clock.seek(seconds + clock.offset);
     restartSession();
     updateChartInfo();
   },
   finish(): void {
     if (!chart) return;
     resultShown = false;
-    clock.seek(songEndSeconds());
+    clock.seek(songEndSeconds() + clock.offset);
     renderGameHud(true);
     finishSong();
   },
@@ -1588,7 +1652,7 @@ window.hyw = {
     renderer.showAllNotes = on;
     if (chart) {
       // 立刻按当前时刻重画一帧，暂停中也能看到效果
-      renderer.render(chart, chartSeconds() - chart.meta.offset, playMode ? session : undefined);
+      renderer.render(chart, chartSeconds(), playMode ? session : undefined);
       app.render();
     }
     return renderer.showAllNotes;

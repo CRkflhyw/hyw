@@ -27,12 +27,22 @@ const TAP_KEYS = new Set(['KeyD', 'KeyF', 'KeyJ', 'KeyK']);
 /** event.code 里字母键长这样 */
 const LETTER_KEY = /^Key[A-Z]$/;
 
+/** 输入框里打字时不要把字母当成游戏按键，也不要把空格等快捷键吞掉 */
+function isEditableTarget(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  if (!el || typeof el !== 'object') return false;
+  if (el.isContentEditable) return true;
+  const tag = String(el.tagName ?? '').toUpperCase();
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+}
+
 export class InputTracker {
   private readonly queue: TapInput[] = [];
   /** pointerId -> 按下时的位置，用来判断滑动 */
   private readonly pointers = new Map<number, { x: number; y: number; flicked: boolean }>();
+  /** 当前按着的字母键（用集合而不是计数，失焦/漏 keyup 时不会卡住） */
+  private readonly keys = new Set<string>();
 
-  private keyDown = 0;
   private disposed = false;
 
   /**
@@ -58,14 +68,15 @@ export class InputTracker {
     target.addEventListener('pointerleave', this.onPointerUp);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('blur', this.onBlur);
     // 拖拽选择会打断输入
-    target.addEventListener('dragstart', (event) => event.preventDefault());
-    target.addEventListener('contextmenu', (event) => event.preventDefault());
+    target.addEventListener('dragstart', this.preventDefault);
+    target.addEventListener('contextmenu', this.preventDefault);
   }
 
   /** 当前有几个指针按在屏幕上（长按和 Drag 音符都靠它） */
   get pointersDown(): number {
-    return this.pointers.size + (this.keyDown > 0 ? 1 : 0);
+    return this.pointers.size + (this.keys.size > 0 ? 1 : 0);
   }
 
   /** 取走这一帧积累的输入事件 */
@@ -79,7 +90,7 @@ export class InputTracker {
   reset(): void {
     this.queue.length = 0;
     this.pointers.clear();
-    this.keyDown = 0;
+    this.keys.clear();
     this.received = 0;
   }
 
@@ -91,9 +102,22 @@ export class InputTracker {
     this.target.removeEventListener('pointerup', this.onPointerUp);
     this.target.removeEventListener('pointercancel', this.onPointerUp);
     this.target.removeEventListener('pointerleave', this.onPointerUp);
+    this.target.removeEventListener('dragstart', this.preventDefault);
+    this.target.removeEventListener('contextmenu', this.preventDefault);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('blur', this.onBlur);
   }
+
+  private readonly preventDefault = (event: Event): void => {
+    event.preventDefault();
+  };
+
+  /** 切到别的窗口时收不到 keyup/pointerup，把按下的状态清掉，免得一直当作手指按住 */
+  private readonly onBlur = (): void => {
+    this.pointers.clear();
+    this.keys.clear();
+  };
 
   private readonly onPointerDown = (event: PointerEvent): void => {
     try {
@@ -139,8 +163,9 @@ export class InputTracker {
   }
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
-    if (event.repeat || !this.isTapKey(event.code)) return;
-    this.keyDown++;
+    if (event.repeat || isEditableTarget(event.target) || !this.isTapKey(event.code)) return;
+    if (this.keys.has(event.code)) return;
+    this.keys.add(event.code);
     this.received++;
     // 键盘没有落点，放在屏幕中心
     this.queue.push({
@@ -153,7 +178,6 @@ export class InputTracker {
   };
 
   private readonly onKeyUp = (event: KeyboardEvent): void => {
-    if (!this.isTapKey(event.code)) return;
-    this.keyDown = Math.max(0, this.keyDown - 1);
+    this.keys.delete(event.code);
   };
 }

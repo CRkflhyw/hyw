@@ -46,7 +46,13 @@ export class SongClock {
   async decode(data: ArrayBuffer): Promise<void> {
     this.stop();
     // decodeAudioData 会「吃掉」传入的 buffer，谱面包里的字节要留着复用所以先复制
-    this.buffer = await this.ctx.decodeAudioData(data.slice(0));
+    try {
+      this.buffer = await this.ctx.decodeAudioData(data.slice(0));
+    } catch (err) {
+      // 解码失败时别把上一个谱面的音频留着，否则这次「开始」失败还会用到旧歌
+      this.buffer = null;
+      throw err;
+    }
     this.pausedAt = 0;
   }
 
@@ -55,6 +61,7 @@ export class SongClock {
     if (this.ctx.state !== 'running') await this.ctx.resume();
   }
 
+  /** 从音频的 `fromSeconds`（原始音频位置，不扣校准偏移）开始播放 */
   play(fromSeconds = this.pausedAt): void {
     if (!this.buffer) return;
     this.stopSource();
@@ -74,11 +81,13 @@ export class SongClock {
 
   pause(): void {
     if (!this.playing) return;
-    this.pausedAt = this.seconds;
+    // 存原始音频位置：若把扣过 offset 的 seconds 存进来，恢复时会再扣一次偏移
+    this.pausedAt = this.rawSeconds;
     this.stopSource();
     this.playing = false;
   }
 
+  /** 跳到音频的 `seconds`（原始音频位置，不扣校准偏移） */
   seek(seconds: number): void {
     const wasPlaying = this.playing;
     const target = Math.max(0, Math.min(seconds, this.duration));
@@ -106,13 +115,17 @@ export class SongClock {
     }
   }
 
-  /** 歌曲当前的播放位置，秒 */
-  get seconds(): number {
+  /** 音频当前所在的原始位置（没有扣掉校准偏移），秒 */
+  get rawSeconds(): number {
     if (!this.playing) return this.pausedAt;
 
     // 输出延迟：从音频被处理到实际发出声音之间的时间
     const latency = this.ctx.outputLatency ?? 0;
-    const heard = this.startOffset + (this.ctx.currentTime - latency - this.startCtxTime);
-    return heard - this.offset;
+    return this.startOffset + (this.ctx.currentTime - latency - this.startCtxTime);
+  }
+
+  /** 歌曲当前的播放位置，秒（已经扣掉校准偏移；暂停和播放时同一个坐标系） */
+  get seconds(): number {
+    return this.rawSeconds - this.offset;
   }
 }

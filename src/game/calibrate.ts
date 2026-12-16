@@ -47,7 +47,7 @@ export class LatencyCalibration {
 
   /** 开始一轮校准。上一轮还没结束就先取消。 */
   start(): void {
-    this.cancel();
+    this.cancel(false);
     void this.ctx.resume();
 
     const first = this.ctx.currentTime + LEAD_IN;
@@ -103,12 +103,15 @@ export class LatencyCalibration {
     this.finishIfResolved();
   }
 
-  cancel(): void {
+  cancel(notify = true): void {
     if (this.timer !== null) {
       clearInterval(this.timer);
       this.timer = null;
     }
-    if (this.phase === 'running') this.phase = 'idle';
+    if (this.phase === 'running') {
+      this.phase = 'idle';
+      if (notify) this.onChange?.();
+    }
   }
 
   private click(at: number, freq: number, gain: number): void {
@@ -150,7 +153,7 @@ export class LatencyCalibration {
     const pending = this.matched.filter((m) => m === null).length;
     if (!force && pending > 0) return;
 
-    this.cancel();
+    this.cancel(false);
     if (this.deltas.length >= MIN_TAPS) {
       // 用平均值而不是中位数：只有 4 个点，中位数会把一次偏大的点击直接丢掉，
       // 而「总是不自觉地晚一点」恰恰是需要补偿的那种偏差

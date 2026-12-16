@@ -239,6 +239,13 @@ export class PlaySession {
       }
     }
 
+    // 游标只往前走：已经判定过 / 断开 / 过了判定窗口的音符以后不会再被输入命中
+    while (this.cursor < notes.length) {
+      const jn = notes[this.cursor];
+      if (!jn.resolved && !jn.broken && seconds <= jn.hitSeconds + JUDGMENT.good) break;
+      this.cursor++;
+    }
+
     // 长按跟踪：按到底就收尾，松手超时就断开
     for (const jn of this.holding) {
       if (seconds >= jn.endSeconds) {
