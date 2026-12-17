@@ -425,10 +425,10 @@ function stackedTrack(
 }
 
 export function parseChart(data: ChartDataRPE): Chart {
-  const time = buildTimeMap(data.BPMList);
-  const rawLines = data.judgeLineList ?? [];
+  const time = buildTimeMap(Array.isArray(data.BPMList) ? data.BPMList : undefined);
+  const rawLines = Array.isArray(data.judgeLineList) ? data.judgeLineList : [];
 
-  // 先算出谱面实际结束拍数，用于给速度通道收尾
+  // 先算出谱面实际结束拍数，用于给速度通道收尾、决定歌曲时长
   let endBeats = 0;
   for (const line of rawLines) {
     for (const e of line.eventLayers ?? []) {
@@ -441,6 +441,14 @@ export function parseChart(data: ChartDataRPE): Chart {
         'speedEvents',
       ] as const) {
         for (const ev of e[key] ?? []) {
+          endBeats = Math.max(endBeats, beatOf(ev.endTime));
+        }
+      }
+    }
+    const ext = line.extended;
+    if (ext) {
+      for (const key of ['scaleXEvents', 'scaleYEvents', 'colorEvents', 'textEvents'] as const) {
+        for (const ev of ext[key] ?? []) {
           endBeats = Math.max(endBeats, beatOf(ev.endTime));
         }
       }
@@ -459,6 +467,11 @@ export function parseChart(data: ChartDataRPE): Chart {
   rawLines.forEach((raw: JudgeLineData, index: number) => {
     const layers = raw.eventLayers ?? [];
     const ext = raw.extended ?? {};
+    const rawAnchor = Array.isArray(raw.anchor) ? raw.anchor : null;
+    const anchor: [number, number] =
+      rawAnchor && Number.isFinite(rawAnchor[0]) && Number.isFinite(rawAnchor[1])
+        ? [rawAnchor[0], rawAnchor[1]]
+        : [0.5, 0.5];
 
     const notes = (raw.notes ?? [])
       .map((n) => parseNote(n, time))
@@ -475,7 +488,7 @@ export function parseChart(data: ChartDataRPE): Chart {
       zOrder: raw.zOrder ?? 0,
       isCover: raw.isCover === 1,
       father: raw.father ?? -1,
-      anchor: raw.anchor ?? [0.5, 0.5],
+      anchor,
       // alpha 缺省是满不透明（255），其余通道缺省是 0
       alpha: stackedTrack(layers, 'alphaEvents', 255),
       moveX: stackedTrack(layers, 'moveXEvents', 0),

@@ -119,11 +119,22 @@ let playfieldAspect = DEFAULT_PLAYFIELD_ASPECT;
  */
 const MIN_BAR_FOR_INFO = 88;
 
-function setStatus(text: string, kind: 'info' | 'error' = 'info'): void {
+let statusTimer = 0;
+function setStatus(text: string, kind: 'info' | 'error' = 'info', clearAfterMs = 0): void {
+  if (statusTimer) {
+    window.clearTimeout(statusTimer);
+    statusTimer = 0;
+  }
   const el = $('status');
   el.textContent = text;
   el.dataset.kind = kind;
   el.hidden = text === '';
+  if (text !== '' && clearAfterMs > 0) {
+    statusTimer = window.setTimeout(() => {
+      statusTimer = 0;
+      setStatus('');
+    }, clearAfterMs);
+  }
 }
 
 function escapeHtml(s: string): string {
@@ -488,8 +499,7 @@ async function importChartFile(file: File): Promise<void> {
     const added = saved.find((entry) => !before.has(entry.name)) ?? saved[saved.length - 1];
     await refreshLibrary();
 
-    setStatus(`已保存到谱面库：${added.name}`);
-    window.setTimeout(() => setStatus(''), 2600);
+    setStatus(`已保存到谱面库：${added.name}`, 'info', 2600);
 
     const entry =
       library.find((item) => item.saved && item.name === added?.name) ??
@@ -503,6 +513,9 @@ async function importChartFile(file: File): Promise<void> {
 /** 从详情页（或重打）开始：这时候才解码音频，然后切到游玩画面 */
 async function startPlaying(): Promise<void> {
   if (!chart) return;
+  // 点击「开始」本身就是用户激活：在 await 解码音频之前先唤醒音频上下文，
+  // 不然 iOS / Android WebView 可能在解码完成后认为手势已过期，第一次播放没声音
+  void clock.resume();
   if (!pendingAudio) {
     setStatus('这个谱面包里没有音频，无法播放', 'error');
     $('chart-detail-status').textContent = '这个谱面包里没有音频，无法播放。';
@@ -513,9 +526,9 @@ async function startPlaying(): Promise<void> {
     try {
       await clock.decode(pendingAudio);
     } catch (err) {
-      setStatus('');
-      $('chart-detail-status').textContent =
-        `音频解码失败：${err instanceof Error ? err.message : String(err)}`;
+      const reason = err instanceof Error ? err.message : String(err);
+      setStatus(`音频解码失败：${reason}`, 'error');
+      $('chart-detail-status').textContent = `音频解码失败：${reason}`;
       return;
     }
     audioDecodedFor = chartName;
@@ -838,8 +851,11 @@ $<HTMLInputElement>('demo-mode').addEventListener('change', (event) => {
   applyPlayMode();
   renderGameHud(true);
   syncPauseUi();
-  setStatus(settings.demoMode ? '演示模式：进谱面只播放，不判定、不结算' : '游玩模式：有判定和结算');
-  window.setTimeout(() => setStatus(''), 2600);
+  setStatus(
+    settings.demoMode ? '演示模式：进谱面只播放，不判定、不结算' : '游玩模式：有判定和结算',
+    'info',
+    2600,
+  );
 });
 
 $('calib-start').addEventListener('click', () => {
@@ -1051,6 +1067,8 @@ async function submitAccount(): Promise<void> {
     if (accountMode === 'login') await account.login(identifier, password);
     else await account.register(identifier, password, code);
     $<HTMLInputElement>('account-code').value = '';
+    // 密码不需要留在页面里（尤其是公用设备上登出后）
+    $<HTMLInputElement>('account-password').value = '';
     setAccountMessage(`${action}成功，正在同步成绩…`, 'ok');
     refreshAccountUi();
     updateAccountUi();

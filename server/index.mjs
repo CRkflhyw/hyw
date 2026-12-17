@@ -860,7 +860,14 @@ export function startScoreServer(options = {}) {
 
   const server = createServer((req, res) => {
     const started = process.hrtime.bigint();
-    const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+    let url;
+    try {
+      // 不用请求里的 Host 当 URL 基准：畸形 Host 会让 new URL 抛错，把这个请求直接打死
+      url = new URL(req.url ?? '/', 'http://localhost');
+    } catch {
+      sendError(res, 400, '请求地址不对');
+      return;
+    }
 
     res.on('finish', () => {
       const ms = Number(process.hrtime.bigint() - started) / 1e6;

@@ -16,3 +16,28 @@
 export function isDesktopApp(): boolean {
   return location.protocol === 'app:';
 }
+
+declare global {
+  interface Window {
+    Capacitor?: { isNativePlatform?: () => boolean };
+    androidBridge?: unknown;
+  }
+}
+
+/**
+ * 是不是 Capacitor 打包出来的手机 App（Android / iOS）。
+ *
+ * Android 的 WebView 源是 `https://localhost`，和网页版的 https 协议一模一样，
+ * 不能只靠协议判断 —— 否则手机版会把「官方服务器」当成同源的 localhost/api。
+ * Capacitor 原生运行时会在页面里注入 window.Capacitor，用它区分。
+ */
+export function isCapacitorApp(): boolean {
+  try {
+    const cap = window.Capacitor;
+    if (cap && typeof cap.isNativePlatform === 'function') return cap.isNativePlatform();
+    if (window.androidBridge) return true;
+  } catch {
+    // 某些环境访问 window.Capacitor 可能抛错，按网页处理
+  }
+  return location.protocol === 'capacitor:';
+}

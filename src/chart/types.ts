@@ -225,7 +225,7 @@ export interface Note {
   /** 0~1 */
   alpha: number;
   isFake: boolean;
-  /** 从这个拍数开始可见；Infinity 表示全程可见 */
+  /** 从这个拍数开始可见；Infinity 表示全程可见，负数 visibleTime 会设成极大值表示一直不显示 */
   visibleBeats: number;
 }
 

@@ -80,15 +80,19 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 function fileFor(requestUrl) {
-  const { pathname } = new URL(requestUrl);
-  let rel = decodeURIComponent(pathname);
-  if (rel === '/' || rel === '') rel = '/index.html';
-  const file = normalize(join(DIST, rel));
-  const root = normalize(DIST);
-  // 防目录穿越：解析后的路径必须在 dist 目录里，且不能只是同前缀的兄弟目录（dist2 之类）；
-  // 文件不存在也要返回 null —— 否则 app://hyw/imports/... 会被这里抢先接走，
-  // 变成一个读不到的 dist 路径（表现就是导入的谱面加载不出来）
-  return (file === root || file.startsWith(root + sep)) && existsSync(file) ? file : null;
+  try {
+    const { pathname } = new URL(requestUrl);
+    let rel = decodeURIComponent(pathname);
+    if (rel === '/' || rel === '') rel = '/index.html';
+    const file = normalize(join(DIST, rel));
+    const root = normalize(DIST);
+    // 防目录穿越：解析后的路径必须在 dist 目录里，且不能只是同前缀的兄弟目录（dist2 之类）；
+    // 文件不存在也要返回 null —— 否则 app://hyw/imports/... 会被这里抢先接走，
+    // 变成一个读不到的 dist 路径（表现就是导入的谱面加载不出来）
+    return (file === root || file.startsWith(root + sep)) && existsSync(file) ? file : null;
+  } catch {
+    return null;
+  }
 }
 
 /** 导入的谱面存这儿：userData 下的 charts 目录（真文件夹，文件管理器里能看到） */
@@ -121,14 +125,18 @@ function listSavedCharts() {
 
 /** app://hyw/imports/<文件名> → userData/charts/<文件名> */
 function importedChartFile(requestUrl) {
-  const { pathname } = new URL(requestUrl);
-  const prefix = '/imports/';
-  const rel = decodeURIComponent(pathname);
-  if (!rel.startsWith(prefix)) return null;
-  const file = safeChartFileName(rel.slice(prefix.length));
-  if (!file) return null;
-  const full = join(CHARTS_DIR(), file);
-  return existsSync(full) ? full : null;
+  try {
+    const { pathname } = new URL(requestUrl);
+    const prefix = '/imports/';
+    const rel = decodeURIComponent(pathname);
+    if (!rel.startsWith(prefix)) return null;
+    const file = safeChartFileName(rel.slice(prefix.length));
+    if (!file) return null;
+    const full = join(CHARTS_DIR(), file);
+    return existsSync(full) ? full : null;
+  } catch {
+    return null;
+  }
 }
 
 async function main() {
@@ -351,9 +359,13 @@ async function main() {
 
 app.whenReady().then(() => {
   protocol.handle('app', (request) => {
-    const file = fileFor(request.url) ?? importedChartFile(request.url);
-    if (!file) return new Response('400', { status: 400 });
-    return net.fetch(pathToFileURL(file).toString());
+    try {
+      const file = fileFor(request.url) ?? importedChartFile(request.url);
+      if (!file) return new Response('400', { status: 400 });
+      return net.fetch(pathToFileURL(file).toString());
+    } catch {
+      return new Response('400', { status: 400 });
+    }
   });
   main().catch((error) => {
     console.error(error);

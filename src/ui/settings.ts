@@ -1,3 +1,5 @@
+import { isCapacitorApp } from './platform';
+
 /**
  * 用户设置：判定偏移、演示模式、账号服务器地址。
  *
@@ -32,12 +34,16 @@ const OFFICIAL_SERVER = (
 ).replace(/\/+$/, '');
 
 export function defaultServerUrl(): string {
+  // 打包版（桌面 app://、手机 capacitor:// 或 Android 的 https://localhost）没有同源后端，
+  // 连官方公共服务器。手机端必须先判断，不然 Android 的 https://localhost 会被当成网页版。
+  if (isCapacitorApp() || location.protocol === 'app:') {
+    return OFFICIAL_SERVER;
+  }
   // 网页版：同源的 /api —— 开发和预览服务器会把它代理到本机成绩服务；
   // 自己部署网页时，把 /api 反代到成绩服务就行
   if (location.protocol === 'http:' || location.protocol === 'https:') {
     return `${location.origin}/api`;
   }
-  // 打包版（桌面 app://、手机 https://localhost）：没有同源后端，连官方公共服务器
   return OFFICIAL_SERVER;
 }
 
