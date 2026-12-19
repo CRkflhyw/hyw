@@ -38,8 +38,8 @@ const TEXT_STYLE = {
 /** 兜底判定线（真实 line.png 是游戏内置资源，谱面包里通常没有） */
 const LINE_THICKNESS = DEFAULT_LINE_UNITS[1];
 
-/** 打击特效持续时长，秒 */
-const HIT_EFFECT_SECONDS = 0.28;
+/** 打击特效最长持续时长，秒（各音符类型在 spawnEffect 里还有自己的时长） */
+const EFFECT_MAX_SECONDS = 0.4;
 
 /**
  * 音符配色直接取自 PhiEdit 自带的音符贴图（`Resources/Texture/Tap2.png` 等），
@@ -50,11 +50,15 @@ const COLOR_DRAG = 0xf0ed69; // Drag2.png rgb(240,237,105)
 const COLOR_FLICK = 0xfe4365; // Flick2.png rgb(254,67,101)
 const COLOR_HOLD = 0x99e6fc; // HoldHead.png / Hold3.png rgb(153,230,252)
 
+/** 判定配色：Perfect 金色，Good 浅蓝，Miss 红色（和判定文字颜色保持一致） */
 const GRADE_COLOR: Record<Grade, number> = {
-  [Grade.Perfect]: 0x9be7ff,
-  [Grade.Good]: 0xffd166,
+  [Grade.Perfect]: 0xffd166,
+  [Grade.Good]: 0x9be7ff,
   [Grade.Miss]: 0xff6b6b,
 };
+
+/** 断掉 / 漏掉的长条压暗到原透明度的多少倍（和 kipphi-player 的 miss 音符一致） */
+const MISSED_HOLD_ALPHA = 0.35;
 
 interface LineTransform {
   x: number;
@@ -154,9 +158,94 @@ function makeBarTexture(app: Application, color: number, layers = 1): Texture {
   return tex;
 }
 
+/** 通用打击特效贴图：外圈柔光 + 主环 + 内圈细环 */
 function makeRingTexture(app: Application): Texture {
   const g = new Graphics();
-  g.circle(0, 0, 30).stroke({ width: 5, color: 0xffffff, alpha: 1 });
+  g.circle(0, 0, 34).stroke({ width: 12, color: 0xffffff, alpha: 0.2 });
+  g.circle(0, 0, 32).stroke({ width: 5, color: 0xffffff, alpha: 1 });
+  g.circle(0, 0, 21).stroke({ width: 2, color: 0xffffff, alpha: 0.55 });
+  const tex = app.renderer.generateTexture({ target: g, resolution: 2 });
+  g.destroy();
+  return tex;
+}
+
+/** 长按按住期间的小脉冲环：细环 + 一点柔光 */
+function makePulseTexture(app: Application): Texture {
+  const g = new Graphics();
+  g.circle(0, 0, 30).stroke({ width: 10, color: 0xffffff, alpha: 0.16 });
+  g.circle(0, 0, 30).stroke({ width: 3, color: 0xffffff, alpha: 0.95 });
+  const tex = app.renderer.generateTexture({ target: g, resolution: 2 });
+  g.destroy();
+  return tex;
+}
+
+/** 四角星芒（Tap 的亮心、Flick / Hold 的闪光） */
+function makeSparkTexture(app: Application): Texture {
+  const g = new Graphics();
+  const R = 38;
+  const r = 9;
+  const points: number[] = [];
+  for (let i = 0; i < 8; i++) {
+    const angle = (Math.PI / 4) * i;
+    const radius = i % 2 === 0 ? R : r;
+    points.push(Math.cos(angle) * radius, Math.sin(angle) * radius);
+  }
+  g.poly(points).fill(0xffffff);
+  g.circle(0, 0, r * 0.85).fill(0xffffff);
+  const tex = app.renderer.generateTexture({ target: g, resolution: 2 });
+  g.destroy();
+  return tex;
+}
+
+/** 滑动（Flick）的交叉刀光：两道尖头斜刃 + 中心亮点 */
+function makeSlashTexture(app: Application): Texture {
+  const g = new Graphics();
+  const blade = (angle: number, length: number, width: number): void => {
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const p = (x: number, y: number): [number, number] => [
+      x * cos - y * sin,
+      x * sin + y * cos,
+    ];
+    const a = p(-length, 0);
+    const b = p(-length * 0.35, -width);
+    const c = p(length, 0);
+    const d = p(-length * 0.35, width);
+    g.poly([...a, ...b, ...c, ...d]).fill(0xffffff);
+  };
+  blade(-Math.PI / 4, 44, 9);
+  blade(Math.PI / 4, 44, 9);
+  g.circle(0, 0, 7).fill(0xffffff);
+  const tex = app.renderer.generateTexture({ target: g, resolution: 2 });
+  g.destroy();
+  return tex;
+}
+
+/** Miss 的叉号 */
+function makeCrossTexture(app: Application): Texture {
+  const g = new Graphics();
+  const bar = (angle: number): void => {
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const p = (x: number, y: number): [number, number] => [
+      x * cos - y * sin,
+      x * sin + y * cos,
+    ];
+    const L = 19;
+    const W = 4.5;
+    const pts: number[] = [];
+    for (const [x, y] of [
+      [-L, -W],
+      [L, -W],
+      [L, W],
+      [-L, W],
+    ]) {
+      pts.push(...p(x, y));
+    }
+    g.poly(pts).fill(0xffffff);
+  };
+  bar(Math.PI / 4);
+  bar(-Math.PI / 4);
   const tex = app.renderer.generateTexture({ target: g, resolution: 2 });
   g.destroy();
   return tex;
@@ -212,7 +301,12 @@ export class ChartRenderer {
   private readonly flicks: SpritePool;
   private readonly holdHeads: SpritePool;
   private readonly holdBodies: SpritePool;
-  private readonly effects: SpritePool;
+  /** 打击特效：环、星芒、滑动刀光、Miss 叉号、长按持续脉冲 */
+  private readonly fxRings: SpritePool;
+  private readonly fxSparks: SpritePool;
+  private readonly fxFlicks: SpritePool;
+  private readonly fxCrosses: SpritePool;
+  private readonly fxPulses: SpritePool;
 
   private readonly fallbackLineTex: Texture;
 
@@ -278,7 +372,195 @@ export class ChartRenderer {
       makeNoteTexture(app, NOTE_WIDTH, NOTE_HEIGHT, COLOR_HOLD, 'holdHead'),
     );
     this.holdBodies = new SpritePool(this.noteLayer, makeHoldBodyTexture(app, NOTE_WIDTH, COLOR_HOLD));
-    this.effects = new SpritePool(this.noteLayer, makeRingTexture(app));
+    this.fxRings = new SpritePool(this.noteLayer, makeRingTexture(app));
+    this.fxSparks = new SpritePool(this.noteLayer, makeSparkTexture(app));
+    this.fxFlicks = new SpritePool(this.noteLayer, makeSlashTexture(app));
+    this.fxCrosses = new SpritePool(this.noteLayer, makeCrossTexture(app));
+    this.fxPulses = new SpritePool(this.noteLayer, makePulseTexture(app));
+  }
+
+  /** 从对象池里取一个特效精灵并设置好这一帧的状态 */
+  private placeEffect(
+    pool: SpritePool,
+    x: number,
+    y: number,
+    rotation: number,
+    scale: number,
+    alpha: number,
+    tint: number,
+  ): void {
+    const sprite = pool.next();
+    sprite.position.set(x, y);
+    sprite.rotation = rotation;
+    sprite.scale.set(scale);
+    sprite.alpha = Math.min(1, Math.max(0, alpha));
+    sprite.tint = tint;
+    this.lastFrame.effectsDrawn++;
+  }
+
+  /**
+   * 按音符类型和评级生成一套打击特效（完全按 age 算，任意时刻 seek 都一致）。
+   * 颜色：Perfect 金色 / Good 浅蓝 / Miss 红色。
+   */
+  private spawnEffect(
+    kind: NoteType,
+    grade: Grade,
+    x: number,
+    y: number,
+    angle: number,
+    age: number,
+    screenScale: number,
+  ): void {
+    const tint = GRADE_COLOR[grade];
+    const fade = (p: number, power = 1.4): number => Math.max(0, 1 - p) ** power;
+    const outCubic = (t: number): number => 1 - (1 - t) ** 3;
+
+    if (grade === Grade.Miss) {
+      const duration = 0.3;
+      if (age >= duration) return;
+      const p = age / duration;
+      this.placeEffect(
+        this.fxCrosses,
+        x,
+        y,
+        angle + p * 0.25,
+        (0.72 + 0.35 * outCubic(p)) * screenScale,
+        fade(p, 1.2) * 0.9,
+        tint,
+      );
+      this.placeEffect(
+        this.fxRings,
+        x,
+        y,
+        angle,
+        (0.3 + 0.55 * outCubic(p)) * screenScale,
+        fade(p, 1.6) * 0.5,
+        tint,
+      );
+      return;
+    }
+
+    if (kind === NoteType.Drag) {
+      const duration = 0.22;
+      if (age >= duration) return;
+      const p = age / duration;
+      this.placeEffect(
+        this.fxRings,
+        x,
+        y,
+        angle,
+        (0.22 + 0.68 * outCubic(p)) * screenScale,
+        fade(p, 1.6) * 0.8,
+        tint,
+      );
+      if (p < 0.55) {
+        const q = p / 0.55;
+        this.placeEffect(
+          this.fxSparks,
+          x,
+          y,
+          angle + 0.35 * q,
+          (0.55 - 0.28 * q) * screenScale,
+          (1 - q) * 0.75,
+          tint,
+        );
+      }
+      return;
+    }
+
+    if (kind === NoteType.Flick) {
+      const duration = 0.34;
+      if (age >= duration) return;
+      const p = age / duration;
+      this.placeEffect(
+        this.fxFlicks,
+        x,
+        y,
+        angle + (p - 0.35) * 0.7,
+        (0.68 + 1.45 * outCubic(p)) * screenScale,
+        fade(p, 1.25) * 0.95,
+        tint,
+      );
+      if (p < 0.5) {
+        const q = p / 0.5;
+        this.placeEffect(
+          this.fxSparks,
+          x,
+          y,
+          angle + Math.PI / 4 + q * 0.3,
+          (1.05 - 0.6 * q) * screenScale,
+          (1 - q) * 0.9,
+          tint,
+        );
+      }
+      return;
+    }
+
+    if (kind === NoteType.Hold) {
+      const duration = 0.36;
+      if (age >= duration) return;
+      const p = age / duration;
+      this.placeEffect(
+        this.fxRings,
+        x,
+        y,
+        angle,
+        (0.55 + 1.6 * outCubic(p)) * screenScale,
+        fade(p, 1.3) * 0.95,
+        tint,
+      );
+      const p2 = (age - 0.05) / duration;
+      if (p2 >= 0 && p2 < 1) {
+        this.placeEffect(
+          this.fxRings,
+          x,
+          y,
+          angle,
+          (0.3 + 0.9 * outCubic(p2)) * screenScale,
+          fade(p2, 1.5) * 0.6,
+          tint,
+        );
+      }
+      if (p < 0.5) {
+        const q = p / 0.5;
+        this.placeEffect(
+          this.fxSparks,
+          x,
+          y,
+          angle,
+          (1.1 - 0.55 * q) * screenScale,
+          (1 - q) * 0.9,
+          tint,
+        );
+      }
+      return;
+    }
+
+    // Tap：外扩的双层环 + 一闪而过的四角星芒
+    const duration = 0.3;
+    if (age >= duration) return;
+    const p = age / duration;
+    this.placeEffect(
+      this.fxRings,
+      x,
+      y,
+      angle,
+      (0.45 + 1.35 * outCubic(p)) * screenScale,
+      fade(p, 1.35) * 0.95,
+      tint,
+    );
+    if (p < 0.55) {
+      const q = p / 0.55;
+      this.placeEffect(
+        this.fxSparks,
+        x,
+        y,
+        angle + 0.25 * q,
+        (1.08 - 0.6 * q) * screenScale,
+        (1 - q) * 0.92,
+        tint,
+      );
+    }
   }
 
   setChart(chart: Chart, textures: LineTextures): void {
@@ -443,7 +725,11 @@ export class ChartRenderer {
     this.flicks.begin();
     this.holdHeads.begin();
     this.holdBodies.begin();
-    this.effects.begin();
+    this.fxRings.begin();
+    this.fxSparks.begin();
+    this.fxFlicks.begin();
+    this.fxCrosses.begin();
+    this.fxPulses.begin();
 
     const stats = this.lastFrame;
     stats.beats = beats;
@@ -610,24 +896,26 @@ export class ChartRenderer {
         const offsetFor = (noteBeats: number) =>
           (line.speed.floorAt(noteBeats) - lineFloor) * note.speed + note.yOffset;
 
-        // 已经判定过：音符本身不再画，只在刚判定的一瞬间播个特效
+        // 已经判定过：大部分音符本身不再画，只在判定瞬间播打击特效；
+        // 但断掉 / 漏掉的长条要一直压暗走到尾巴，不能点一下就整根消失
+        const missedHoldRemaining =
+          runtime?.resolved === true &&
+          !runtime.holding &&
+          isHold &&
+          runtime.grade === Grade.Miss &&
+          beats <= note.endBeats;
         if (runtime?.resolved && !runtime.holding) {
           const age = seconds - runtime.resolvedAt;
-          if (age >= 0 && age < HIT_EFFECT_SECONDS) {
+          if (age >= 0 && age < EFFECT_MAX_SECONDS) {
             const [ex, ey] = project(localX, dir * note.yOffset);
             if (ex > -marginX && ex < width + marginX && ey > -marginY && ey < height + marginY) {
-              const effect = this.effects.next();
-              const progress = age / HIT_EFFECT_SECONDS;
-              effect.position.set(ex, ey);
-              effect.rotation = -t.theta;
-              effect.scale.set((0.55 + progress * 0.9) * scale);
-              effect.alpha = (1 - progress) * 0.85;
-              effect.tint = GRADE_COLOR[runtime.grade];
-              stats.effectsDrawn++;
+              this.spawnEffect(note.type, runtime.grade, ex, ey, -t.theta, age, scale);
             }
           }
-          stats.noteSkips.resolved++;
-          continue;
+          if (!missedHoldRemaining) {
+            stats.noteSkips.resolved++;
+            continue;
+          }
         }
 
         // visibleBeats 为 Infinity 表示全程可见，不能直接拿来比较。
@@ -666,6 +954,12 @@ export class ChartRenderer {
          */
         const noteAngle = -t.theta + (note.above ? 0 : Math.PI);
 
+        // 音符只受自己 alpha 影响（不受判定线透明度影响）；假音符也不做半透明处理。
+        // 断掉 / 漏掉但还没走到尾巴的长条压暗显示。
+        const baseAlpha = this.showAllNotes ? Math.max(note.alpha, 0.55) : note.alpha;
+        const displayAlpha =
+          missedHoldRemaining && !this.showAllNotes ? baseAlpha * MISSED_HOLD_ALPHA : baseAlpha;
+
         // 长按条本体
         if (isHold && Math.abs(tailOffset - headOffset) > 0.5) {
           const [tx, ty] = project(localX, dir * tailOffset);
@@ -674,7 +968,7 @@ export class ChartRenderer {
           body.rotation = noteAngle;
           body.width = noteWidth * scale;
           body.height = Math.hypot(sx - tx, sy - ty);
-          body.alpha = note.alpha;
+          body.alpha = displayAlpha;
         }
 
         const pool =
@@ -691,8 +985,23 @@ export class ChartRenderer {
         noteSprite.rotation = noteAngle;
         noteSprite.width = noteWidth * scale;
         noteSprite.height = noteHeightPx;
-        // 音符只受自己 alpha 影响（不受判定线透明度影响）；假音符也不做半透明处理
-        noteSprite.alpha = this.showAllNotes ? Math.max(note.alpha, 0.55) : note.alpha;
+        noteSprite.alpha = displayAlpha;
+
+        // 长按按住期间：每半拍在判定线位置冒一个小脉冲环（颜色跟头部评级走）
+        if (isHold && runtime?.holding && beats >= note.startBeats) {
+          const [hx, hy] = project(localX, dir * note.yOffset);
+          const pulseRaw = (beats - note.startBeats) / 0.5;
+          const phase = pulseRaw - Math.floor(pulseRaw);
+          this.placeEffect(
+            this.fxPulses,
+            hx,
+            hy,
+            -t.theta,
+            (0.22 + 0.62 * phase) * scale,
+            (1 - phase) * 0.55,
+            GRADE_COLOR[runtime.grade] ?? GRADE_COLOR[Grade.Perfect],
+          );
+        }
 
         stats.notesDrawn++;
         if (isHold) stats.holdsDrawn++;
@@ -712,6 +1021,10 @@ export class ChartRenderer {
     this.flicks.end();
     this.holdHeads.end();
     this.holdBodies.end();
-    this.effects.end();
+    this.fxRings.end();
+    this.fxSparks.end();
+    this.fxFlicks.end();
+    this.fxCrosses.end();
+    this.fxPulses.end();
   }
 }

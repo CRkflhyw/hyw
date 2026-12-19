@@ -954,13 +954,13 @@ kbd {
   font-size: 20px;
   font-weight: 600;
   letter-spacing: 0.1em;
-  color: #bdf0ff;
+  color: #ffd166;
   text-shadow: 0 2px 18px rgba(0, 0, 0, 0.7);
   pointer-events: none;
 }
 
 #judge-text[data-grade="1"] {
-  color: #ffd166;
+  color: #9be7ff;
 }
 
 #judge-text[data-grade="2"] {

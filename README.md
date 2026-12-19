@@ -31,7 +31,10 @@ Phigros 谱面预览与游玩：导入 `.pez` 谱面包，让谱面自己跑一�
   左下角歌名、右下角难度，右上角暂停键。打歌时没有进度条和底部控件
   （检查谱面时用键盘 <kbd>←</kbd> <kbd>→</kbd> 跳时间）。
 - **长条判定**：头部按下定 Perfect / Good 并挂起，尾巴走完才结算分数和连击；
-  末尾 0.4 秒内提前松手也算通过，中途有 0.12 秒松手宽限，超过就断成 Miss。
+  末尾 0.4 秒内提前松手也算通过，中途有 0.12 秒松手宽限，超过就断成 Miss；
+  断开或漏掉的长条会压暗继续走到尾巴，不会在判定线处整根消失。
+- **打击特效**：按音符类型区分（点按双环星芒、拖曳小环、滑动交叉刀光、长按双环 + 持续脉冲、Miss 红叉），
+  Perfect 金色、Good 浅蓝、Miss 红色。
 - **结算页**：游玩模式打完一首给分数、评级、准确率、各判定数量和最大连击，并记录本机最好成绩。
 - **谱面库与详情页**：导入的 `.pez` 会保存下来并进谱面库；点一张谱面先出详情页，显示曲绘、
   曲名、难度、谱师、作曲、音符数、时长、BPM 和本机最好成绩，再点「开始」。
@@ -118,7 +121,7 @@ npm run dev
 | `npm run exe` | 打 Windows 安装程序（产物在 `dist-exe/`） |
 | `npm run linux` | 打 Linux AppImage（只能在 Linux 上打） |
 | `npm run mobile:sync` | 构建网页 + 同步到 Capacitor 原生工程 |
-| `npm run notes -- --tag v3.1.2` | 在终端预览某个版本的 Release 说明 |
+| `npm run notes -- --tag v3.1.3` | 在终端预览某个版本的 Release 说明 |
 
 ## 操作
 
@@ -408,7 +411,7 @@ npm run mobile:sync    # 构建并同步 Capacitor 工程，再用 Android Studi
 - 版本号跟着打包产物走：网页开发版永远是仓库最新，不单独发版本；
 - 发版前把 `package.json` / `package-lock.json` / `server/index.mjs` 的版本号改成同一个；
 - 在 `CHANGELOG.md` 增加 `## vX.Y.Z — 日期` 小节，标题格式不要改，`tools/release-notes.mjs` 靠它取正文；
-- 本地预览 Release 说明：`npm run notes -- --tag v3.1.2`。
+- 本地预览 Release 说明：`npm run notes -- --tag v3.1.3`。
 
 ## 项目结构
 

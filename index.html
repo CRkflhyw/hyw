@@ -39,18 +39,17 @@
 
         <section class="home-updates" aria-label="更新内容">
           <div class="updates-head">
-            <span class="updates-version">v3.1.2</span>
+            <span class="updates-version">v3.1.3</span>
             <span class="updates-title">更新内容</span>
           </div>
           <ul class="updates-list">
-            <li>判定线旋转方向改成和 PhiEdit / RPE 一致（正角度顺时针）</li>
-            <li>判定线 alpha 为负时，正在按住的长条和判定特效也会一起隐藏</li>
-            <li>长条判定改为尾巴走完结算：末段 0.4 秒内可提前松手，中途有 0.12 秒松手宽限</li>
-            <li>R 键只当普通点按键，不再触发暂停 / 重来；鼠标右键不再触发判定</li>
-            <li>新手教程重写，主页加上更新内容</li>
+            <li>所有音符的打击特效重做：点按双环星芒、拖曳小环、滑动交叉刀光、长按双环 + 持续脉冲、Miss 红叉</li>
+            <li>Perfect / Good 配色对调：Perfect 金色、Good 浅蓝（特效和判定文字一致）</li>
+            <li>断掉或漏掉的长条不再点一下就消失：会压暗继续走到尾巴</li>
           </ul>
           <details class="updates-more">
             <summary>更早的版本</summary>
+            <p><b>v3.1.2</b>　判定线旋转方向修正（正角度顺时针）；负 alpha 隐藏正在按住的长条和特效；长条尾巴结算与末段宽容；R 键不再暂停 / 重来；教程重写与主页更新内容。</p>
             <p><b>v3.1.1</b>　暂停 / 继续不再偏移；切窗口不再卡键；手机端默认服务器修复；输入框不再吞按键；负 alpha 隐藏音符。</p>
           </details>
         </section>
@@ -159,7 +158,8 @@
             </ul>
             <ul class="tut-list tut-after-notes">
               <li><b>长按松手规则</b>：中途松手超过 <span id="tut-grace">0.12</span> 秒会判 Miss 并断连击；
-                尾巴前的最后 <span id="tut-tail">0.4</span> 秒是宽容段，提前松手也算通过。比这还短的长条按一下头就等于完成。</li>
+                尾巴前的最后 <span id="tut-tail">0.4</span> 秒是宽容段，提前松手也算通过。比这还短的长条按一下头就等于完成。
+                断开或漏掉的长条会压暗继续走到尾巴，不会在判定线处突然消失。</li>
             </ul>
           </section>
 

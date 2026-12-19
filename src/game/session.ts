@@ -215,6 +215,8 @@ export class PlaySession {
     if (best.note.type === NoteType.Hold) {
       // 长条头部先挂起：评级按头部的时机定，分数 / 连击等尾巴走完再算
       best.headGrade = grade;
+      // 按住期间的持续特效也要用头部评级配色
+      best.grade = grade;
       best.holding = true;
       best.lastHeldAt = input.seconds;
       this.holding.add(best);
