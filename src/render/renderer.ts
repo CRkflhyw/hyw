@@ -61,8 +61,10 @@ interface LineTransform {
   y: number;
   /** 弧度，RPE 坐标系（y 轴向上） */
   theta: number;
-  /** 0~1 */
+  /** 0~1，用于线和文字显示 */
   alpha: number;
+  /** 累加后的原始透明度（可能为负：RPE 用负数表示隐藏这条线上的音符） */
+  alphaRaw: number;
 }
 
 /**
@@ -228,6 +230,8 @@ export class ChartRenderer {
   private lineScale: [number, number][] = [];
   /** 最近一帧每条线的当前不透明度（sprite.alpha 被隐藏时会停在旧值，这里存真值） */
   private lineAlpha: number[] = [];
+  /** 最近一帧每条线的原始 alpha 累加值（可能为负；负数表示隐藏线上音符） */
+  private lineAlphaRaw: number[] = [];
   /** 最近一帧每条线算出来的旋转（弧度；隐藏时精灵不更新，所以单独存） */
   private lineTheta: number[] = [];
 
@@ -248,7 +252,7 @@ export class ChartRenderer {
     effectsDrawn: 0,
     byType: { tap: 0, hold: 0, flick: 0, drag: 0 },
     /** 音符没被画出来的原因计数，排查「音符不见了」用 */
-    noteSkips: { alpha: 0, resolved: 0, notYetVisible: 0, past: 0, culled: 0 },
+    noteSkips: { alpha: 0, lineAlpha: 0, resolved: 0, notYetVisible: 0, past: 0, culled: 0 },
     bounds: { minX: 0, maxX: 0, minY: 0, maxY: 0 },
   };
 
@@ -294,6 +298,7 @@ export class ChartRenderer {
     this.textFonts = [];
     this.lineScale = [];
     this.lineAlpha = [];
+    this.lineAlphaRaw = [];
     this.lineTheta = [];
 
     for (const [index, line] of chart.lines.entries()) {
@@ -337,13 +342,15 @@ export class ChartRenderer {
       if (cached) return cached;
 
       const line: JudgeLine = chart.lines[index];
+      const alphaRaw = trackValueAt(line.alpha, beats);
       const local: LineTransform = {
         x: trackValueAt(line.moveX, beats),
         y: trackValueAt(line.moveY, beats),
         // 谱面里存的是角度，渲染用弧度
         theta: (trackValueAt(line.rotate, beats) * Math.PI) / 180,
         // 多层 alpha 相加后可能超过 255，统一夹到 0~1；负值按隐藏处理
-        alpha: Math.min(1, Math.max(0, trackValueAt(line.alpha, beats) / 255)),
+        alpha: Math.min(1, Math.max(0, alphaRaw / 255)),
+        alphaRaw,
       };
 
       let result = local;
@@ -357,9 +364,11 @@ export class ChartRenderer {
         result = {
           x: parent.x + local.x * cos - local.y * sin,
           y: parent.y + local.x * sin + local.y * cos,
-          theta: parent.theta + local.theta,
+          // 位置永远跟着父线公转；子线自己的角度只有 rotateWithFather=true 才加上父线角度
+          theta: (line.rotateWithFather ? parent.theta : 0) + local.theta,
           // alpha 不沿父级相乘：它是每条线自己的属性
           alpha: local.alpha,
+          alphaRaw: local.alphaRaw,
         };
       }
 
@@ -397,6 +406,8 @@ export class ChartRenderer {
       // 用每帧算出来的值，线隐藏时也能查到当前角度（Sprite.rotation 会停在旧值）
       rotationDeg: Math.round((-(this.lineTheta[index] ?? 0) * 180) / Math.PI),
       alpha: Number((this.lineAlpha[index] ?? 0).toFixed(3)),
+      // 原始累加值：负数表示这条线上的音符被隐藏（和 alpha 夹到 0~1 后的显示值区分开）
+      alphaRaw: Number((this.lineAlphaRaw[index] ?? 0).toFixed(3)),
       visible: sprite ? sprite.visible : text ? text.visible : false,
       text: text?.visible ? text.text : null,
       textFont: this.textFonts[index] ?? null,
@@ -442,7 +453,7 @@ export class ChartRenderer {
     stats.holdsDrawn = 0;
     stats.effectsDrawn = 0;
     stats.byType = { tap: 0, hold: 0, flick: 0, drag: 0 };
-    stats.noteSkips = { alpha: 0, resolved: 0, notYetVisible: 0, past: 0, culled: 0 };
+    stats.noteSkips = { alpha: 0, lineAlpha: 0, resolved: 0, notYetVisible: 0, past: 0, culled: 0 };
     stats.bounds = {
       minX: Number.POSITIVE_INFINITY,
       maxX: Number.NEGATIVE_INFINITY,
@@ -467,6 +478,7 @@ export class ChartRenderer {
       // 调试信息每帧都记，被隐藏的线也要能查到当前值
       this.lineScale[index] = [scaleXValue, scaleYValue];
       this.lineAlpha[index] = t.alpha;
+      this.lineAlphaRaw[index] = t.alphaRaw;
       this.lineTheta[index] = t.theta;
 
       // 判定线本体的透明度只影响线自己（和线上的文字），**不影响音符**：
@@ -606,6 +618,13 @@ export class ChartRenderer {
             }
           }
           stats.noteSkips.resolved++;
+          continue;
+        }
+
+        // RPE 的负 alpha 是特殊约定：不仅让线隐形，还把这根线上的音符一起藏掉
+        // （《Ж》之类的谱面用它做音符闪烁 / 隐形音符效果）。正数 alpha 不影响音符。
+        if (t.alphaRaw < 0 && !this.showAllNotes) {
+          stats.noteSkips.lineAlpha++;
           continue;
         }
 

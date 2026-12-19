@@ -488,6 +488,7 @@ export function parseChart(data: ChartDataRPE): Chart {
       zOrder: raw.zOrder ?? 0,
       isCover: raw.isCover === 1,
       father: raw.father ?? -1,
+      rotateWithFather: raw.rotateWithFather === true,
       anchor,
       // alpha 缺省是满不透明（255），其余通道缺省是 0
       alpha: stackedTrack(layers, 'alphaEvents', 255),

@@ -119,6 +119,8 @@ export interface JudgeLineData {
   eventLayers?: (EventLayerData | null)[];
   extended?: ExtendedLayerData | null;
   father?: number;
+  /** 子线自身是否随父线旋转；缺省 false（只随父线平移/公转，角度保持自己的） */
+  rotateWithFather?: boolean;
   isCover?: number;
   isGif?: number;
   notes?: NoteData[];
@@ -264,6 +266,8 @@ export interface JudgeLine {
   isCover: boolean;
   /** 父判定线下标，-1 表示没有父级 */
   father: number;
+  /** 子线自身是否随父线旋转；缺省 false */
+  rotateWithFather: boolean;
   anchor: [number, number];
   alpha: EventTrack;
   moveX: EventTrack;
