@@ -174,12 +174,18 @@ console.log('\n=== 长按 ===');
   const missedBefore = s.stats.miss;
 
   s.handleInput({ seconds: 5.0, kind: 'down', x: 0, y: 0 });
-  check('按下头部 → 立刻算 Perfect 并加连击', { perfect: s.stats.perfect, combo: s.stats.combo }, { perfect: 1, combo: 1 });
-  advance(s, 5.01, 7.05, 1); // 一直按到结束
   check(
-    '按满全程 → 保持 Perfect',
-    { perfect: s.stats.perfect, miss: s.stats.miss - missedBefore },
-    { perfect: 1, miss: 0 },
+    '按下头部 → 先挂起，不立刻计分（等尾巴结算）',
+    { perfect: s.stats.perfect, combo: s.stats.combo },
+    { perfect: 0, combo: 0 },
+  );
+  advance(s, 5.01, 6.99, 1);
+  check('还没到尾巴时仍不结算', s.stats.perfect, 0);
+  advance(s, 7.0, 7.05, 1);
+  check(
+    '按满全程 → 尾巴走完结算 Perfect 并加连击',
+    { perfect: s.stats.perfect, combo: s.stats.combo, miss: s.stats.miss - missedBefore },
+    { perfect: 1, combo: 1, miss: 0 },
   );
 }
 {
@@ -191,7 +197,7 @@ console.log('\n=== 长按 ===');
   s.handleInput({ seconds: 5.0, kind: 'down', x: 0, y: 0 });
   advance(s, 5.01, 6.0, 0); // 中途松手
   check(
-    '中途松手 → 降级为 Miss，头部评级被撤回',
+    '中途松手 → 记 Miss（头部没结算过，不需要撤分）',
     { perfect: s.stats.perfect, miss: s.stats.miss - missedBefore },
     { perfect: 0, miss: 1 },
   );
@@ -211,6 +217,67 @@ console.log('\n=== 长按 ===');
     '宽限期内松手不断连',
     { perfect: s.stats.perfect, miss: s.stats.miss - missedBefore },
     { perfect: 1, miss: 0 },
+  );
+}
+{
+  const s = new PlaySession();
+  s.setChart(chart);
+  advance(s, 0, 4.3);
+  const missedBefore = s.stats.miss;
+
+  s.handleInput({ seconds: 5.0, kind: 'down', x: 0, y: 0 });
+  // 末段 0.4 秒（6.6 之后）不要求一直按着：6.7 松手也算通过
+  advance(s, 5.01, 6.7, 1);
+  advance(s, 6.71, 7.05, 0);
+  check(
+    '末段宽容：尾巴前 0.4 秒内松手仍算 Perfect',
+    { perfect: s.stats.perfect, miss: s.stats.miss - missedBefore },
+    { perfect: 1, miss: 0 },
+  );
+}
+{
+  const s = new PlaySession();
+  s.setChart(chart);
+  advance(s, 0, 4.3);
+  const missedBefore = s.stats.miss;
+
+  s.handleInput({ seconds: 5.0, kind: 'down', x: 0, y: 0 });
+  // 6.5 还没进末段宽容（6.6），松手超过 holdGrace 就断
+  advance(s, 5.01, 6.5, 1);
+  advance(s, 6.51, 6.7, 0);
+  check(
+    '末段宽容之前松手 → Miss',
+    { perfect: s.stats.perfect, miss: s.stats.miss - missedBefore },
+    { perfect: 0, miss: 1 },
+  );
+}
+{
+  // 短于 holdTail 的长条：头判完就等效于 Tap，松不松手都会在尾巴处通过
+  const shortChart = parseChart(makeChart([
+    { ...tap(1), type: 2, endTime: [1.1, 0, 1] },
+  ]));
+  const s = new PlaySession();
+  s.setChart(shortChart);
+  s.handleInput({ seconds: 1.0, kind: 'down', x: 0, y: 0 });
+  advance(s, 1.01, 1.2, 0);
+  check('短长条：按一下头就通过', { perfect: s.stats.perfect, miss: s.stats.miss }, { perfect: 1, miss: 0 });
+}
+{
+  // 长按挂起期间，后面的 Tap 仍然要被输入命中（游标不能卡在正在按的长条上）
+  const overlapChart = parseChart(makeChart([
+    { ...tap(1), type: 2, endTime: [3, 0, 1] },
+    tap(2),
+  ]));
+  const s = new PlaySession();
+  s.setChart(overlapChart);
+  s.handleInput({ seconds: 1.0, kind: 'down', x: 0, y: 0 });
+  advance(s, 1.01, 1.99, 1);
+  s.handleInput({ seconds: 2.0, kind: 'down', x: 0, y: 0 });
+  advance(s, 2.01, 3.05, 1);
+  check(
+    '长按按住期间后面的 Tap 照样能判',
+    { perfect: s.stats.perfect, combo: s.stats.combo, miss: s.stats.miss },
+    { perfect: 2, combo: 2, miss: 0 },
   );
 }
 

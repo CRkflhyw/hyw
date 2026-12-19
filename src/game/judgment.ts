@@ -24,6 +24,9 @@ export const GRADE_ACCURACY: Record<Grade, number> = {
   [Grade.Miss]: 0,
 };
 
+/** Good 折算的准确率百分比（教程文案用；跨文件不能直接用 const enum 的成员做下标） */
+export const GOOD_ACCURACY_PERCENT = Math.round(GRADE_ACCURACY[Grade.Good] * 100);
+
 export const JUDGMENT = {
   /** Perfect 判定窗口，秒 */
   perfect: 0.08,
@@ -34,6 +37,14 @@ export const JUDGMENT = {
    * 长按松手后允许的宽限时间，秒。手指抖动一下不至于断连击。
    */
   holdGrace: 0.12,
+
+  /**
+   * 长条末尾这一段不要求一直按着（秒）。
+   * 只要按到 `endSeconds - holdTail`，后面提前松手也算完整通过；
+   * 比这还短的长条按一下头就等于完成（和 Phigros 的手感、kipphi-player 的
+   * `PLAY_HOLD_TAIL = 400` 一致）。长条的分数和连击也在尾巴走完时才结算。
+   */
+  holdTail: 0.4,
 
   /**
    * 甩动（Flick）判定：指针从按下到移动超过这个距离就算甩动。

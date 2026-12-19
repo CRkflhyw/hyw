@@ -229,7 +229,8 @@ async function main() {
     if (input.key === 'F11') {
       win.setFullScreen(!win.isFullScreen());
       event.preventDefault();
-    } else if (input.key === 'F5' || (input.key === 'r' && input.control)) {
+    } else if (input.key === 'F5') {
+      // 只留 F5 刷新；Ctrl+R 会让人按 R 时误触重载（打歌时看起来像突然暂停），去掉
       win.webContents.reload();
       event.preventDefault();
     }

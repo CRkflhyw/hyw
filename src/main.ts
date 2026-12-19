@@ -6,7 +6,7 @@ import { disposeLineTextures, loadLineTextures, type LineTextures } from './char
 import type { Chart } from './chart/types';
 import { CALIBRATION_TAPS, LatencyCalibration } from './game/calibrate';
 import { InputTracker } from './game/input';
-import { GRADE_LABEL, JUDGMENT, type Grade } from './game/judgment';
+import { GOOD_ACCURACY_PERCENT, GRADE_LABEL, JUDGMENT, RANKS, type Grade } from './game/judgment';
 import {
   allRecords,
   bestRecord,
@@ -1413,26 +1413,42 @@ $('file').addEventListener('change', (event) => {
 /**
  * 把判定窗口、分数公式这些数字填进教程，数值直接来自判定层，改参数不会和教程脱节 */
 function fillTutorial(): void {
+  $('tut-grace').textContent = String(JUDGMENT.holdGrace);
+  $('tut-tail').textContent = String(JUDGMENT.holdTail);
   $('tut-judge').textContent =
-    `时机误差在 ±${JUDGMENT.perfect} 秒内是 Perfect，±${JUDGMENT.good} 秒内是 Good，再晚就算 Miss；` +
-    `长按要按到尾巴走完，中途松手有 ${JUDGMENT.holdGrace} 秒的宽限。`;
+    `点按 / 滑动 / 长按头部的时机误差在 ±${JUDGMENT.perfect} 秒内是 Perfect，±${JUDGMENT.good} 秒内是 Good，再晚就算 Miss。` +
+    `长按要在头部按下，按到尾巴附近：末尾 ${JUDGMENT.holdTail} 秒内提前松手也算通过，` +
+    `中途松手有 ${JUDGMENT.holdGrace} 秒宽限，超过就断成 Miss。` +
+    'Drag 在判定窗口内有手指或按键按着就自动 Perfect；Flick 必须真的划一下（键盘模式下按一下字母键也算）。';
   $('tut-score').textContent =
-    '得分 = 90 万 × 准确率 + 10 万 × 最大连击占比，满分 1000000（评级 Phi）。' +
-    '准确率只按 Perfect / Good 算（Good 折算 65%），Miss 会拉低准确率也断连击。';
+    '得分 = 90 万 × 准确率 + 10 万 × 最大连击占比，满分 1000000。' +
+    `准确率里 Perfect 算 100%、Good 算 ${GOOD_ACCURACY_PERCENT}%、Miss 算 0；` +
+    '长条在尾巴走完时结算分数和连击，断掉的长条按 Miss 计。';
+  $('tut-ranks').innerHTML = RANKS.map((rank, index) => {
+    const range =
+      index === 0
+        ? '1000000（满分）'
+        : rank.min <= 0
+          ? `低于 ${RANKS[index - 1].min}`
+          : `≥ ${rank.min}`;
+    return `<tr><td>${escapeHtml(rank.label)}</td><td>${escapeHtml(range)}</td></tr>`;
+  }).join('');
 }
 
 /**
- * 桌面版开着「整键盘」输入，教程和首页的说明得跟着变 ——
+ * 整键盘模式下所有版本都开着 A–Z 点按，教程和首页的说明得跟着变 ——
  * 否则用户按到 D F J K 之外的字母发现也能打，反而以为哪里不对。
  */
 function applyPlatformHints(): void {
+  $('foot-keys').textContent = input.fullKeyboard
+    ? 'A–Z 全是点按键 · R 不会暂停'
+    : 'D F J K 也可以当点按用';
   if (!input.fullKeyboard) return;
-  $('foot-keys').textContent = '整个键盘的字母都能当点按用';
   $('tut-key-row').innerHTML =
-    '<td><kbd>A</kbd>–<kbd>Z</kbd></td><td>整个键盘的字母都能当点按用（一只手能盖的范围比 D F J K 大得多），' +
-    '滑动音符也按一下就行 —— 键盘做不出「划一下」的动作，这里就不要求了</td>';
+    '<td><kbd>A</kbd>–<kbd>Z</kbd></td><td>整个键盘的字母都是点按键（一只手能盖的范围比 D F J K 大得多）；' +
+    '键盘做不出滑动，所以按字母也能打到滑动音符</td>';
   $('tut-restart-row').innerHTML =
-    '<td>暂停菜单</td><td>从头重来（整键盘模式下 R 也算点按，不再重来，免得打歌时误触）</td>';
+    '<td><kbd>R</kbd></td><td>只是普通点按键：不会暂停，也不会从头重来；重来请走暂停菜单</td>';
 }
 
 // 拖放：在任何画面都能用，松手就直接开始
@@ -1468,7 +1484,7 @@ window.addEventListener('keydown', (event) => {
     return;
   }
   if (screen !== 'play') return;
-  // R 现在是普通的点按键（整个键盘都参与判定），重来走暂停菜单
+  // R 是普通的点按键（整个键盘都参与判定），不会暂停也不会重来；重来走暂停菜单
   if (event.key === 'Escape') {
     // Esc 只管暂停 / 继续：打歌时误触一下就把整首丢掉太伤了，
     // 回主菜单改成必须点暂停菜单里的「返回主菜单」
@@ -1606,7 +1622,7 @@ window.hyw = {
   game(): Record<string, unknown> | null {
     if (!chart) return null;
     const upcoming = session.judgeNotes
-      .filter((n) => !n.resolved)
+      .filter((n) => !n.resolved && !n.holding)
       .slice(0, 6)
       .map((n) => ({
         type: n.note.type,

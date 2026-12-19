@@ -24,6 +24,16 @@ import {
 /** RPE 坐标：速度 1 时音符每秒移动 120 个单位（见格式文档「每个单位代表每秒下降120px」） */
 const PX_PER_SPEED_UNIT = 120;
 
+/**
+ * RPE 的旋转角是角度制，**正方向在屏幕上顺时针**（和 PhiEdit、kipphi-player、
+ * phi-chart-render 都一致：旋转 90° 时线的 +x 端朝下）。
+ *
+ * 渲染层按 RPE 坐标（y 轴向上）做数学旋转，标准的正角是逆时针，所以这里取负号。
+ */
+export function rpeRotateToRadians(degrees: number): number {
+  return (-degrees * Math.PI) / 180;
+}
+
 /** visibleTime 大于等于这个值表示音符全程可见 */
 const VISIBLE_ALWAYS = 90000;
 

@@ -1,5 +1,5 @@
 import { Container, Graphics, Sprite, Text, Texture, type Application } from 'pixi.js';
-import { textAt, textEventAt, trackValueAt } from '../chart/parse';
+import { rpeRotateToRadians, textAt, textEventAt, trackValueAt } from '../chart/parse';
 import type { LineTextures } from '../chart/textures';
 import { DEFAULT_LINE_UNITS } from '../chart/textures';
 import { NoteType, type Chart, type JudgeLine } from '../chart/types';
@@ -232,7 +232,7 @@ export class ChartRenderer {
   private lineAlpha: number[] = [];
   /** 最近一帧每条线的原始 alpha 累加值（可能为负；负数表示隐藏线上音符） */
   private lineAlphaRaw: number[] = [];
-  /** 最近一帧每条线算出来的旋转（弧度；隐藏时精灵不更新，所以单独存） */
+  /** 最近一帧每条线算出来的旋转（弧度，RPE 坐标系；隐藏时精灵不更新，所以单独存） */
   private lineTheta: number[] = [];
 
   /** 按 zOrder 排好的绘制顺序 */
@@ -346,8 +346,8 @@ export class ChartRenderer {
       const local: LineTransform = {
         x: trackValueAt(line.moveX, beats),
         y: trackValueAt(line.moveY, beats),
-        // 谱面里存的是角度，渲染用弧度
-        theta: (trackValueAt(line.rotate, beats) * Math.PI) / 180,
+        // 谱面里存的是角度（正方向 = 屏幕上顺时针），转成 RPE 坐标系里的弧度
+        theta: rpeRotateToRadians(trackValueAt(line.rotate, beats)),
         // 多层 alpha 相加后可能超过 255，统一夹到 0~1；负值按隐藏处理
         alpha: Math.min(1, Math.max(0, alphaRaw / 255)),
         alphaRaw,
@@ -403,7 +403,8 @@ export class ChartRenderer {
       screenHeight: sprite?.visible ? Math.round(sprite.height) : null,
       x: Math.round((sprite ?? text)?.position.x ?? 0),
       y: Math.round((sprite ?? text)?.position.y ?? 0),
-      // 用每帧算出来的值，线隐藏时也能查到当前角度（Sprite.rotation 会停在旧值）
+      // 用每帧算出来的值，线隐藏时也能查到当前角度（Sprite.rotation 会停在旧值）；
+      // 按谱面里的 RPE 角度输出（正数 = 顺时针）
       rotationDeg: Math.round((-(this.lineTheta[index] ?? 0) * 180) / Math.PI),
       alpha: Number((this.lineAlpha[index] ?? 0).toFixed(3)),
       // 原始累加值：负数表示这条线上的音符被隐藏（和 alpha 夹到 0~1 后的显示值区分开）
@@ -592,6 +593,14 @@ export class ChartRenderer {
           continue;
         }
 
+        // RPE 的负 alpha 是特殊约定：不仅让线隐形，还把这根线上的音符一起藏掉
+        // （《Ж》之类的谱面用它做音符闪烁 / 隐形音符效果）。正数 alpha 不影响音符。
+        // 这个判断要在「已判定」分支之前：正在按的长条和判定特效也要跟着藏。
+        if (t.alphaRaw < 0 && !this.showAllNotes) {
+          stats.noteSkips.lineAlpha++;
+          continue;
+        }
+
         const runtime = session?.runtimeOf(note);
         const isHold = note.type === NoteType.Hold;
         const dir = note.above ? 1 : -1;
@@ -618,13 +627,6 @@ export class ChartRenderer {
             }
           }
           stats.noteSkips.resolved++;
-          continue;
-        }
-
-        // RPE 的负 alpha 是特殊约定：不仅让线隐形，还把这根线上的音符一起藏掉
-        // （《Ж》之类的谱面用它做音符闪烁 / 隐形音符效果）。正数 alpha 不影响音符。
-        if (t.alphaRaw < 0 && !this.showAllNotes) {
-          stats.noteSkips.lineAlpha++;
           continue;
         }
 

@@ -9,7 +9,8 @@ import { Grade, GRADE_ACCURACY, JUDGMENT, rankOf } from './judgment';
  * 时间轴方向只前进，倒着走（比如拖动进度条）必须调用 reset()。
  *
  * 几个我做的判断，觉得不对可以直接改：
- * - 长按在**头部**就出评级和连击，中途松手则退回成 Miss 并断连击
+ * - 长按在**头部**判定 Perfect / Good 并挂起，**尾巴走完才结算**分数和连击；
+ *   中途松手（超出 holdGrace）判 Miss，末尾 holdTail 秒内提前松手不算断
  * - Drag 音符不需要点，判定窗口内只要屏幕上有手指按着就算 Perfect
  * - Flick 必须真的有滑动动作（见 JUDGMENT.flickRequiresGesture）
  */
@@ -36,6 +37,8 @@ export interface JudgeNote extends NoteRuntime {
   resolvedAt: number;
   holding: boolean;
   broken: boolean;
+  /** 长按头部按下的那一刻定下的评级，等尾巴走完再结算 */
+  headGrade: Grade;
   /** 最近一次检测到手指还按着的时刻，用于宽限 */
   lastHeldAt: number;
 }
@@ -91,6 +94,7 @@ export class PlaySession {
           resolvedAt: 0,
           holding: false,
           broken: false,
+          headGrade: Grade.Miss,
           lastHeldAt: 0,
         };
         this.notes.push(jn);
@@ -110,6 +114,7 @@ export class PlaySession {
       jn.broken = false;
       jn.grade = Grade.Miss;
       jn.resolvedAt = 0;
+      jn.headGrade = Grade.Miss;
       jn.lastHeldAt = 0;
     }
     this.holding.clear();
@@ -195,7 +200,7 @@ export class PlaySession {
       const jn = this.notes[i];
       const diff = jn.hitSeconds - input.seconds;
       if (diff > JUDGMENT.good) break;
-      if (jn.resolved || jn.broken) continue;
+      if (jn.resolved || jn.broken || jn.holding) continue;
       if (!allowTypes.includes(jn.note.type)) continue;
       const abs = Math.abs(diff);
       if (abs > JUDGMENT.good || abs >= bestDiff) continue;
@@ -206,14 +211,20 @@ export class PlaySession {
     if (!best) return null;
 
     const grade = bestDiff <= JUDGMENT.perfect ? Grade.Perfect : Grade.Good;
-    const wasHolding = best.holding;
-    if (!wasHolding) this.applyGrade(best, grade, input.seconds);
 
     if (best.note.type === NoteType.Hold) {
+      // 长条头部先挂起：评级按头部的时机定，分数 / 连击等尾巴走完再算
+      best.headGrade = grade;
       best.holding = true;
       best.lastHeldAt = input.seconds;
       this.holding.add(best);
+      // 头部仍然立刻给一次判定文字反馈
+      this.lastGrade = grade;
+      this.lastGradeAt = input.seconds;
+      return best;
     }
+
+    this.applyGrade(best, grade, input.seconds);
     return best;
   }
 
@@ -239,37 +250,41 @@ export class PlaySession {
       }
     }
 
-    // 游标只往前走：已经判定过 / 断开 / 过了判定窗口的音符以后不会再被输入命中
+    // 游标只往前走：已经判定过 / 断开 / 正在按的长按 / 过了判定窗口的音符，
+    // 以后都不会再被输入命中
     while (this.cursor < notes.length) {
       const jn = notes[this.cursor];
-      if (!jn.resolved && !jn.broken && seconds <= jn.hitSeconds + JUDGMENT.good) break;
+      if (!jn.resolved && !jn.broken && !jn.holding && seconds <= jn.hitSeconds + JUDGMENT.good) break;
       this.cursor++;
     }
 
-    // 长按跟踪：按到底就收尾，松手超时就断开
+    // 长按跟踪：按到尾巴就结算，中途松手超时就断开
     for (const jn of this.holding) {
       if (seconds >= jn.endSeconds) {
         jn.holding = false;
         this.holding.delete(jn);
+        this.applyGrade(jn, jn.headGrade, seconds);
         continue;
       }
       if (pointersDown > 0) {
         jn.lastHeldAt = seconds;
-      } else if (seconds - jn.lastHeldAt > JUDGMENT.holdGrace) {
-        this.breakHold(jn, seconds);
+        continue;
       }
+      // 末尾 holdTail 秒是宽容段：已经按到这里，提前松手也当作按满
+      if (jn.lastHeldAt >= jn.endSeconds - JUDGMENT.holdTail) continue;
+      if (seconds - jn.lastHeldAt > JUDGMENT.holdGrace) this.breakHold(jn, seconds);
     }
   }
 
   /**
-   * 长按中途松手。头部的评级要撤回 —— 否则同一个音符会同时算一次 Perfect 和一次 Miss。
+   * 长按中途松手：头部挂起的评级作废，记一次 Miss 并断连击。
+   * 头部的评级本来就没计入统计，这里不用撤分。
    */
   private breakHold(jn: JudgeNote, seconds: number): void {
-    if (jn.grade === Grade.Perfect) this.perfect--;
-    else if (jn.grade === Grade.Good) this.good--;
     this.miss++;
     this.combo = 0;
     jn.grade = Grade.Miss;
+    jn.resolved = true;
     jn.broken = true;
     jn.resolvedAt = seconds;
     jn.holding = false;

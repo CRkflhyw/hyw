@@ -160,8 +160,8 @@ button:hover {
 .menu {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  margin-top: 44px;
+  gap: 8px;
+  margin-top: 30px;
 }
 
 .menu-item {
@@ -169,7 +169,7 @@ button:hover {
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  padding: 14px 18px;
+  padding: 12px 18px;
   border-radius: 12px;
   background: rgba(16, 20, 30, 0.72);
   border: 1px solid rgba(140, 170, 220, 0.2);
@@ -199,8 +199,88 @@ button:hover {
   color: #7d8fa8;
 }
 
+.home-updates {
+  margin-top: 16px;
+  padding: 12px 16px 10px;
+  text-align: left;
+  border-radius: 12px;
+  background: rgba(16, 20, 30, 0.72);
+  border: 1px solid rgba(140, 170, 220, 0.18);
+  backdrop-filter: blur(8px);
+}
+
+.updates-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.updates-version {
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(124, 196, 255, 0.4);
+  background: rgba(40, 74, 112, 0.45);
+  color: #9fd0ff;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.updates-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #cfe4ff;
+}
+
+.updates-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: #8b9db8;
+}
+
+.updates-list li {
+  position: relative;
+  padding-left: 14px;
+}
+
+.updates-list li::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0.65em;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: rgba(124, 196, 255, 0.65);
+}
+
+.updates-more {
+  margin-top: 8px;
+  font-size: 11px;
+  color: #6d7f9a;
+}
+
+.updates-more summary {
+  cursor: pointer;
+  user-select: none;
+}
+
+.updates-more p {
+  margin-top: 6px;
+  line-height: 1.6;
+}
+
+.updates-more b {
+  color: #9fb6d4;
+}
+
 .footnote {
-  margin-top: 34px;
+  margin-top: 22px;
   font-size: 12px;
   color: #5f708a;
 }
@@ -222,6 +302,17 @@ button:hover {
     padding: 8px 14px;
   }
   .menu-note {
+    display: none;
+  }
+  .home-updates {
+    margin-top: 12px;
+    padding: 8px 12px;
+  }
+  .updates-list {
+    font-size: 11px;
+    gap: 2px;
+  }
+  .updates-more {
     display: none;
   }
   .footnote {
@@ -734,6 +825,24 @@ kbd {
 
 .tut-list b {
   color: #dcecff;
+}
+
+.tut-after-notes {
+  margin-top: 14px;
+}
+
+.tut-ranks {
+  margin-top: 10px;
+}
+
+.tut-ranks td {
+  padding: 4px;
+}
+
+.tut-ranks td:first-child {
+  width: 70px;
+  font-weight: 600;
+  color: #cfe4ff;
 }
 
 .tut-actions {

@@ -37,7 +37,25 @@
           </button>
         </nav>
 
-        <p class="footnote">按空格开始/暂停　·　<span id="foot-keys">D F J K 也可以当点按用</span>　·　<button id="go-account-quick" class="link" type="button">账号</button></p>
+        <section class="home-updates" aria-label="更新内容">
+          <div class="updates-head">
+            <span class="updates-version">v3.1.2</span>
+            <span class="updates-title">更新内容</span>
+          </div>
+          <ul class="updates-list">
+            <li>判定线旋转方向改成和 PhiEdit / RPE 一致（正角度顺时针）</li>
+            <li>判定线 alpha 为负时，正在按住的长条和判定特效也会一起隐藏</li>
+            <li>长条判定改为尾巴走完结算：末段 0.4 秒内可提前松手，中途有 0.12 秒松手宽限</li>
+            <li>R 键只当普通点按键，不再触发暂停 / 重来；鼠标右键不再触发判定</li>
+            <li>新手教程重写，主页加上更新内容</li>
+          </ul>
+          <details class="updates-more">
+            <summary>更早的版本</summary>
+            <p><b>v3.1.1</b>　暂停 / 继续不再偏移；切窗口不再卡键；手机端默认服务器修复；输入框不再吞按键；负 alpha 隐藏音符。</p>
+          </details>
+        </section>
+
+        <p class="footnote">打歌时空格暂停 / 继续　·　<span id="foot-keys">D F J K 也可以当点按用</span>　·　<button id="go-account-quick" class="link" type="button">账号</button></p>
       </div>
     </section>
 
@@ -107,71 +125,90 @@
 
         <div class="tut-scroll">
           <section class="tut-block">
-            <h3>怎么看这张谱面</h3>
+            <h3>先看懂谱面</h3>
             <p>
-              判定线在屏幕中间，音符从两侧朝它飞过来。音符<strong>碰到判定线的那一瞬间</strong>
-              做出对应动作就算命中——判定只看时机，<strong>不看位置</strong>，点屏幕哪里都行。
+              判定线会在画面上移动、旋转，音符沿着判定线的方向朝它飞过来。音符<strong>碰到判定线的那一瞬间</strong>
+              做出对应动作就算命中。和 Phigros 一样，<strong>判定只看时机、不看位置</strong>：手指 / 鼠标点屏幕哪里都行；
+              但每个音符都要单独按一下，同一时刻有两个音符就要按两下。
             </p>
+            <p>
+              打歌时没有进度条。检查谱面时可以先暂停，用 <kbd>←</kbd> <kbd>→</kbd> 前后跳 5 秒，
+              或者在控制台执行 <code>hyw.seek(秒数)</code>。
+            </p>
+          </section>
+
+          <section class="tut-block">
+            <h3>四种音符</h3>
             <ul class="tut-notes">
               <li>
                 <span class="demo tap"></span>
-                <div><b>点按</b><span>青色横条，点一下。</span></div>
+                <div><b>点按 Tap</b><span>青色横条。碰到线的瞬间点一下。</span></div>
               </li>
               <li>
                 <span class="demo drag"></span>
-                <div><b>拖曳</b><span>黄色细条，手指按在屏幕上就行，不用使劲。</span></div>
+                <div><b>拖曳 Drag</b><span>黄色细条。判定窗口内只要屏幕上有手指 / 按键按着就自动 Perfect，不用专门去点。</span></div>
               </li>
               <li>
                 <span class="demo flick"></span>
-                <div><b>滑动</b><span>粉色带白尖角，到线时朝任意方向划一下。</span></div>
+                <div><b>滑动 Flick</b><span>粉色带白尖角。碰到线时朝任意方向划一下；键盘模式下按一下字母键也行。</span></div>
               </li>
               <li>
                 <span class="demo hold"></span>
-                <div><b>长按</b><span>浅蓝色长条，按住别松，等尾巴走完再抬手。</span></div>
+                <div><b>长按 Hold</b><span>浅青长条。头部到线时按下并按住，等尾巴走完；头部按下的时机决定 Perfect / Good，连击和分数在尾巴走完时结算。</span></div>
               </li>
+            </ul>
+            <ul class="tut-list tut-after-notes">
+              <li><b>长按松手规则</b>：中途松手超过 <span id="tut-grace">0.12</span> 秒会判 Miss 并断连击；
+                尾巴前的最后 <span id="tut-tail">0.4</span> 秒是宽容段，提前松手也算通过。比这还短的长条按一下头就等于完成。</li>
             </ul>
           </section>
 
           <section class="tut-block">
-            <h3>操作</h3>
+            <h3>操作方式</h3>
             <table class="tut-keys">
-              <tr><td><kbd>空格</kbd></td><td>开始 / 暂停</td></tr>
+              <tr><td><kbd>空格</kbd> / <kbd>Esc</kbd></td><td>暂停 / 继续（暂停菜单里可以继续、重来、进设置或回主菜单）</td></tr>
               <tr id="tut-key-row"><td><kbd>D</kbd> <kbd>F</kbd> <kbd>J</kbd> <kbd>K</kbd></td><td>也可以当点按用（键盘上打谱更方便）</td></tr>
-              <tr id="tut-restart-row"><td><kbd>R</kbd></td><td>从头重来</td></tr>
-              <tr><td><kbd>Esc</kbd></td><td>暂停（暂停中再按一次回主菜单）</td></tr>
-              <tr><td>鼠标 / 手指</td><td>播放画面上点按；界面上的按钮不会被当成音符输入</td></tr>
+              <tr id="tut-restart-row"><td><kbd>R</kbd></td><td>只是普通点按键：不会暂停，也不会从头重来；重来请走暂停菜单</td></tr>
+              <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>暂停状态下前后跳 5 秒，检查谱面用</td></tr>
+              <tr><td>鼠标左键 / 触屏</td><td>点画面任意位置 = 点按；按住不放 = 长按；按住后拖动超过一小段距离 = 滑动。鼠标右键不会触发判定。</td></tr>
+              <tr><td><kbd>F11</kbd>（桌面版）</td><td>切换全屏；窗口尺寸在「设置 → 窗口分辨率」里选，选完会记住</td></tr>
             </table>
           </section>
 
           <section class="tut-block">
-            <h3>判定与计分</h3>
+            <h3>判定、连击与计分</h3>
             <p id="tut-judge"></p>
             <p id="tut-score"></p>
+            <table class="tut-keys tut-ranks">
+              <tbody id="tut-ranks"></tbody>
+            </table>
           </section>
 
           <section class="tut-block">
-            <h3>界面上的几样东西</h3>
+            <h3>界面上的东西</h3>
             <ul class="tut-list">
-              <li><b>左上角</b>是分数、评级和准确率，<b>正上方</b>是连击，命中时中间会跳出 Perfect / Good / Miss。</li>
-              <li><b>左下角</b>是歌名、<b>右下角</b>是难度；左侧留白里的信息框写着谱师、音符数、BPM 和本机最好成绩。</li>
-              <li><b>暂停</b>：右上角的按钮或空格。暂停后可以继续、重来、进设置或回主菜单。</li>
-              <li><b>结算</b>：游玩模式打完一首会出结算页，写着分数、评级、准确率、各判定数量和最大连击。</li>
-              <li><b>演示模式</b>（在设置里）：打开后进谱面只播放、不判定，用来检查谱面写出来的观感。</li>
-              <li><b>偏移</b>：觉得音符总是早到或晚到，去设置里微调，或者用「点四下」校准一次；数值会记住。</li>
-              <li><b>谱面库</b>：拖进来的谱面会保存下来（桌面版存进谱面文件夹，网页版存在浏览器里）；
+              <li><b>左上角</b>是分数、实时评级和准确率，<b>正上方</b>是连击，命中时画面中间会跳出 Perfect / Good / Miss。</li>
+              <li><b>左下角</b>是歌名、<b>右下角</b>是难度；左侧留白里的信息框写着谱师、作曲、音符数、BPM 和本机最好成绩（窗口太窄时信息框会浮在画面上，播放中自动淡出）。</li>
+              <li><b>暂停与重来</b>：右上角按钮或空格 / Esc 暂停；暂停后可以继续、重来、进设置或回主菜单。R 键不是重来键，打歌时它会当作普通点按键。</li>
+              <li><b>结算</b>：游玩模式打完一首会出结算页，写着分数、评级、准确率、各判定数量、最大连击和是否新纪录；成绩自动存本机。</li>
+              <li><b>演示模式</b>（设置里打开）：进谱面只播放、不判定、不出结算，用来检查谱面写出来的观感。</li>
+              <li><b>偏移与校准</b>：觉得音符总是早到或晚到，去设置里 ±5ms 微调，或者用「点四下」校准一次；数值会记住。</li>
+              <li><b>谱面库</b>：拖进来的谱面会保存下来（桌面版存进谱面文件夹，网页 / 手机版存在浏览器里）；
                 点一张谱面先出详情页（曲绘、信息、本机最好），点「开始」才进游戏。</li>
-              <li><b>账号</b>：登录后成绩存在服务器上，电脑、手机、网页三端成绩互通（服务器地址也在设置里）。</li>
+              <li><b>账号</b>：登录后成绩存在服务器上，电脑、手机、网页三端互通（服务器地址也在设置里）。不登录也能正常玩。</li>
             </ul>
           </section>
 
           <section class="tut-block">
-            <h3>给制谱者的提示</h3>
+            <h3>给制谱者 / 排查谱面</h3>
             <ul class="tut-list">
-              <li>把 <code>.pez</code> 放进项目的 <code>charts/</code> 目录，刷新页面就会出现在谱面库里；直接拖进页面则会存进「已导入」那份（位置在设置里写着）。</li>
-              <li>判定线贴图、染色、扩展 <code>scaleX/scaleY</code> 拉伸、判定线上的文字都按 RPE 的规则还原；贴图是「1 像素 = 1 个坐标单位」。</li>
-              <li>缩放按轴生效：<code>scaleX</code> 是长度、<code>scaleY</code> 是厚度。</li>
-              <li>谱面用 <code>visibleTime</code> 为负或音符 <code>alpha=0</code> 藏起来的音符（上隐 / 全隐玩法）默认按游戏的表现不画出来；想核对它们的位置，可以在控制台执行 <code>hyw.showAllNotes(true)</code>。</li>
-              <li>检查谱面时可以按 <code>←</code> <code>→</code> 前后跳 5 秒（界面上去掉了进度条，键盘还留着这个口子）。</li>
+              <li>把 <code>.pez</code> 放进项目的 <code>charts/</code> 目录，刷新页面就会出现在谱面库里；直接拖进页面则会存进「已导入」那份。</li>
+              <li>渲染按 RPE 规则还原：多事件层逐层相加、判定线贴图 / 染色 / 文字 / 按轴缩放、父级判定线、扩展事件；
+                判定线 alpha 为负会隐藏线上的音符（包含正在按的长条和特效），正数 alpha 只影响线和文字。</li>
+              <li>旋转按角度直接插值，正角度在屏幕上是顺时针（和 PhiEdit 一致）：写 0 → 720 会完整转两圈，写 7200 也一样；
+                <code>startTime == endTime</code> 的事件是瞬间阶跃。</li>
+              <li>谱面用 <code>visibleTime</code> 为负或音符 <code>alpha=0</code> 藏起来的音符默认不画；想核对它们的位置，可以在控制台执行 <code>hyw.showAllNotes(true)</code>。</li>
+              <li>排查工具：<code>hyw.lineInfo(i)</code> 看第 i 条判定线当前的旋转 / alpha / 缩放 / 屏幕尺寸；<code>hyw.renderAt(秒)</code> 看这一帧的音符绘制统计和 <code>noteSkips</code>。</li>
             </ul>
           </section>
 

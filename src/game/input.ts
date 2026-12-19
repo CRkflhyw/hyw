@@ -120,6 +120,8 @@ export class InputTracker {
   };
 
   private readonly onPointerDown = (event: PointerEvent): void => {
+    // 鼠标只认左键：右键 / 中键不应该被当成点按（右键菜单已经 preventDefault 掉了）
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
     try {
       this.target.setPointerCapture(event.pointerId);
     } catch {

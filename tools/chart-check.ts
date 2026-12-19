@@ -11,7 +11,7 @@
  *   npm run check:chart
  */
 
-import { parseChart, trackValueAt } from '../src/chart/parse';
+import { parseChart, rpeRotateToRadians, trackValueAt } from '../src/chart/parse';
 import type { ChartDataRPE, EventData, JudgeLineData, NoteData } from '../src/chart/types';
 
 let passed = 0;
@@ -105,6 +105,11 @@ console.log('\n=== 旋转 ===');
     eventLayers: [{ rotateEvents: [event(0, 1, 45, 45)] }],
   }));
   check('单值事件保持 45', trackValueAt(chart.lines[0].rotate, 0.5), 45);
+  // RPE 正角度在屏幕上是顺时针（PhiEdit / kipphi-player / phi-chart-render 一致）：
+  // 渲染层用 y 轴向上的数学坐标，所以要取负号转弧度
+  check('RPE 旋转角 +90° → 数学坐标 -π/2（屏幕顺时针）', rpeRotateToRadians(90), -Math.PI / 2);
+  check('RPE 旋转角 0° → 0', rpeRotateToRadians(0), 0);
+  check('RPE 旋转角 -90° → +π/2', rpeRotateToRadians(-90), Math.PI / 2);
 }
 
 console.log('\n=== 透明度与 negative alpha ===');
