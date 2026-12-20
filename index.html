@@ -39,16 +39,17 @@
 
         <section class="home-updates" aria-label="更新内容">
           <div class="updates-head">
-            <span class="updates-version">v3.1.3</span>
+            <span class="updates-version">v3.1.4</span>
             <span class="updates-title">更新内容</span>
           </div>
           <ul class="updates-list">
-            <li>所有音符的打击特效重做：点按双环星芒、拖曳小环、滑动交叉刀光、长按双环 + 持续脉冲、Miss 红叉</li>
-            <li>Perfect / Good 配色对调：Perfect 金色、Good 浅蓝（特效和判定文字一致）</li>
-            <li>断掉或漏掉的长条不再点一下就消失：会压暗继续走到尾巴</li>
+            <li>Drag（黄键）改成到达判定线时才判定，命中后会走到判定线再消失，不再提前 0.16 秒判掉</li>
+            <li>电脑端键盘模式下 Flick（红键）改成和 Drag 一样的自动判定：到线时按住任意字母键就 Perfect</li>
+            <li>新手教程里的四种音符改用英文名：Tap / Drag / Flick / Hold</li>
           </ul>
           <details class="updates-more">
             <summary>更早的版本</summary>
+            <p><b>v3.1.3</b>　打击特效重做（点按双环星芒、拖曳小环、滑动交叉刀光、长按双环 + 持续脉冲、Miss 红叉）；Perfect 金色 / Good 浅蓝；断掉或漏掉的长条压暗继续走到尾巴。</p>
             <p><b>v3.1.2</b>　判定线旋转方向修正（正角度顺时针）；负 alpha 隐藏正在按住的长条和特效；长条尾巴结算与末段宽容；R 键不再暂停 / 重来；教程重写与主页更新内容。</p>
             <p><b>v3.1.1</b>　暂停 / 继续不再偏移；切窗口不再卡键；手机端默认服务器修复；输入框不再吞按键；负 alpha 隐藏音符。</p>
           </details>
@@ -141,25 +142,25 @@
             <ul class="tut-notes">
               <li>
                 <span class="demo tap"></span>
-                <div><b>点按 Tap</b><span>青色横条。碰到线的瞬间点一下。</span></div>
+                <div><b>Tap</b><span>青色横条。碰到线的瞬间点一下。</span></div>
               </li>
               <li>
                 <span class="demo drag"></span>
-                <div><b>拖曳 Drag</b><span>黄色细条。判定窗口内只要屏幕上有手指 / 按键按着就自动 Perfect，不用专门去点。</span></div>
+                <div><b>Drag</b><span>黄色细条。到判定线时只要屏幕上有手指 / 按键按着就自动 Perfect，不用卡点；命中后会走到线再消失。</span></div>
               </li>
               <li>
                 <span class="demo flick"></span>
-                <div><b>滑动 Flick</b><span>粉色带白尖角。碰到线时朝任意方向划一下；键盘模式下按一下字母键也行。</span></div>
+                <div><b>Flick</b><span>粉色带白尖角。到线时朝任意方向划一下；电脑端用键盘时和 Drag 一样，到判定线时按住任意字母键即可自动判定。</span></div>
               </li>
               <li>
                 <span class="demo hold"></span>
-                <div><b>长按 Hold</b><span>浅青长条。头部到线时按下并按住，等尾巴走完；头部按下的时机决定 Perfect / Good，连击和分数在尾巴走完时结算。</span></div>
+                <div><b>Hold</b><span>浅青长条。头部到线时按下并按住，等尾巴走完；头部按下的时机决定 Perfect / Good，连击和分数在尾巴走完时结算。</span></div>
               </li>
             </ul>
             <ul class="tut-list tut-after-notes">
-              <li><b>长按松手规则</b>：中途松手超过 <span id="tut-grace">0.12</span> 秒会判 Miss 并断连击；
-                尾巴前的最后 <span id="tut-tail">0.4</span> 秒是宽容段，提前松手也算通过。比这还短的长条按一下头就等于完成。
-                断开或漏掉的长条会压暗继续走到尾巴，不会在判定线处突然消失。</li>
+              <li><b>Hold 松手规则</b>：中途松手超过 <span id="tut-grace">0.12</span> 秒会判 Miss 并断连击；
+                尾巴前的最后 <span id="tut-tail">0.4</span> 秒是宽容段，提前松手也算通过。比这还短的 Hold 按一下头就等于完成。
+                断开或漏掉的 Hold 会压暗继续走到尾巴，不会在判定线处突然消失。</li>
             </ul>
           </section>
 
@@ -170,7 +171,7 @@
               <tr id="tut-key-row"><td><kbd>D</kbd> <kbd>F</kbd> <kbd>J</kbd> <kbd>K</kbd></td><td>也可以当点按用（键盘上打谱更方便）</td></tr>
               <tr id="tut-restart-row"><td><kbd>R</kbd></td><td>只是普通点按键：不会暂停，也不会从头重来；重来请走暂停菜单</td></tr>
               <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>暂停状态下前后跳 5 秒，检查谱面用</td></tr>
-              <tr><td>鼠标左键 / 触屏</td><td>点画面任意位置 = 点按；按住不放 = 长按；按住后拖动超过一小段距离 = 滑动。鼠标右键不会触发判定。</td></tr>
+              <tr><td>鼠标左键 / 触屏</td><td>点画面任意位置 = Tap；按住不放 = Hold；按住后拖动超过一小段距离 = Flick。鼠标右键不会触发判定。</td></tr>
               <tr><td><kbd>F11</kbd>（桌面版）</td><td>切换全屏；窗口尺寸在「设置 → 窗口分辨率」里选，选完会记住</td></tr>
             </table>
           </section>

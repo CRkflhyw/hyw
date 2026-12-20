@@ -69,9 +69,15 @@ const tap = (beat: number) => ({
 });
 
 /** 逐帧推进到 to 秒，模拟真实每帧调用 update */
-function advance(session: PlaySession, from: number, to: number, pointersDown = 0): number {
-  for (let t = from; t <= to; t += FRAME) session.update(t, pointersDown);
-  session.update(to, pointersDown);
+function advance(
+  session: PlaySession,
+  from: number,
+  to: number,
+  pointersDown = 0,
+  keysDown = 0,
+): number {
+  for (let t = from; t <= to; t += FRAME) session.update(t, pointersDown, keysDown);
+  session.update(to, pointersDown, keysDown);
   return to;
 }
 
@@ -130,9 +136,15 @@ console.log('\n=== Drag 不需要点，只要有手指按着 ===');
 {
   const s = new PlaySession();
   s.setChart(chart);
-  advance(s, 0, 3.05, 1); // 全程按着
+  advance(s, 0, 2.9, 1); // 一直按着，但 Drag 还没到判定线
+  check(
+    'Drag 没到判定线之前不会被提前判掉',
+    { perfect: s.stats.perfect, judged: s.stats.judged },
+    { perfect: 0, judged: 2 },
+  );
+  advance(s, 2.92, 3.05, 1);
   const stats = s.stats;
-  check('有手指 → 3 拍之前的 Tap 全 Miss，Drag 命中', { miss: stats.miss, perfect: stats.perfect }, { miss: 2, perfect: 1 });
+  check('有手指 → 3 拍之前的 Tap 全 Miss，Drag 到线命中', { miss: stats.miss, perfect: stats.perfect }, { miss: 2, perfect: 1 });
 }
 {
   const s = new PlaySession();
@@ -156,12 +168,40 @@ console.log('\n=== Flick 需要滑动 ===');
   s2.handleInput({ seconds: 4.0, kind: 'flick', x: 40, y: 0 });
   check('滑动 → Flick 判定为 Perfect', { judged: s2.stats.judged, perfect: s2.stats.perfect }, { judged: 4, perfect: 1 });
 
-  // 桌面版整键盘模式：键盘按不出滑动手势，按一下键也要能打到 Flick
+  // 桌面版整键盘模式：按键那一下不会把 Flick 提前当 Tap 判掉，等它到判定线自动 Perfect
   const s3 = new PlaySession();
   s3.setChart(chart);
   advance(s3, 0, 3.3);
-  s3.handleInput({ seconds: 4.0, kind: 'down', x: 0, y: 0, flickable: true });
-  check('键盘输入（flickable）→ Flick 判定为 Perfect', { judged: s3.stats.judged, perfect: s3.stats.perfect }, { judged: 4, perfect: 1 });
+  s3.handleInput({ seconds: 3.9, kind: 'down', x: 0, y: 0, flickable: true });
+  check(
+    '键盘按键提前按不会把 Flick 提前判成 Good',
+    { judged: s3.stats.judged, perfect: s3.stats.perfect },
+    { judged: 3, perfect: 0 },
+  );
+
+  // 电脑端键盘模式：Flick 和 Drag 一样，到判定线时按住任意键就自动 Perfect
+  const s4 = new PlaySession();
+  s4.setChart(chart);
+  advance(s4, 0, 3.9, 0);
+  s4.update(3.95, 0, 0);
+  check('键盘 Flick 到线前不提前判', s4.stats.perfect, 0);
+  advance(s4, 3.95, 4.05, 1, 1);
+  check(
+    '键盘按住任意键 → Flick 到线自动 Perfect（不需要卡点）',
+    { judged: s4.stats.judged, perfect: s4.stats.perfect },
+    { judged: 4, perfect: 1 },
+  );
+
+  // 触屏 / 鼠标（没有按字母键）仍然必须划一下
+  const s5 = new PlaySession();
+  s5.setChart(chart);
+  advance(s5, 0, 3.3, 0);
+  advance(s5, 3.9, 4.2, 1, 0);
+  check(
+    '鼠标 / 手指按着不划 → Flick 仍然 Miss',
+    { judged: s5.stats.judged, perfect: s5.stats.perfect, miss: s5.stats.miss },
+    { judged: 4, perfect: 0, miss: 4 },
+  );
 }
 
 console.log('\n=== 长按 ===');
@@ -289,7 +329,7 @@ console.log('\n=== 计分 ===');
   advance(s, 0, 0.5);
   s.handleInput({ seconds: 1.0, kind: 'down', x: 0, y: 0 });
   s.handleInput({ seconds: 2.0, kind: 'down', x: 0, y: 0 });
-  advance(s, 2.1, 2.9, 1); // Drag（有手指）
+  advance(s, 2.1, 3.0, 1); // Drag（到判定线时有手指）
   s.handleInput({ seconds: 4.0, kind: 'flick', x: 40, y: 0 });
   s.handleInput({ seconds: 5.0, kind: 'down', x: 0, y: 0 });
   advance(s, 5.1, 7.1, 1);

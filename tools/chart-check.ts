@@ -112,6 +112,19 @@ console.log('\n=== 旋转 ===');
   check('RPE 旋转角 -90° → +π/2', rpeRotateToRadians(-90), Math.PI / 2);
 }
 
+console.log('\n=== 判定线缩放（横向 / 纵向） ===');
+{
+  const chart = parseChart(makeChart({
+    extended: {
+      scaleXEvents: [event(0, 1, 1, 3)],
+      scaleYEvents: [event(0, 1, 1, 5)],
+    },
+  }));
+  check('scaleX（长度）独立插值：0.5 拍 = 2', trackValueAt(chart.lines[0].scaleX, 0.5), 2);
+  check('scaleY（纵向厚度）独立插值：0.5 拍 = 3', trackValueAt(chart.lines[0].scaleY, 0.5), 3);
+  check('两轴缺省都是 1', [trackValueAt(parseChart(makeChart()).lines[0].scaleX, 0), trackValueAt(parseChart(makeChart()).lines[0].scaleY, 0)], [1, 1]);
+}
+
 console.log('\n=== 透明度与 negative alpha ===');
 {
   const chart = parseChart(makeChart({

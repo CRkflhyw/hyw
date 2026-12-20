@@ -11,8 +11,9 @@ import { Grade, GRADE_ACCURACY, JUDGMENT, rankOf } from './judgment';
  * 几个我做的判断，觉得不对可以直接改：
  * - 长按在**头部**判定 Perfect / Good 并挂起，**尾巴走完才结算**分数和连击；
  *   中途松手（超出 holdGrace）判 Miss，末尾 holdTail 秒内提前松手不算断
- * - Drag 音符不需要点，判定窗口内只要屏幕上有手指按着就算 Perfect
- * - Flick 必须真的有滑动动作（见 JUDGMENT.flickRequiresGesture）
+ * - Drag 音符不需要点：到达判定线时只要屏幕上有手指 / 按键按着就算 Perfect
+ * - Flick 在触屏 / 鼠标下必须真的有滑动动作（见 JUDGMENT.flickRequiresGesture）；
+ *   电脑端用键盘时和 Drag 一样：到达判定线时按住任意字母键就自动 Perfect
  */
 
 export interface NoteRuntime {
@@ -187,8 +188,9 @@ export class PlaySession {
       input.kind === 'flick'
         ? [NoteType.Flick]
         : input.flickable
-          ? // 桌面版整键盘模式：键盘做不出滑动手势，按字母要能打到滑动音符
-            [NoteType.Tap, NoteType.Hold, NoteType.Flick]
+          ? // 桌面版整键盘模式：Flick 不靠按下那一下判，而是在 update 里
+            // 按「到判定线时任意键按着」自动 Perfect（和 Drag 一样）
+            [NoteType.Tap, NoteType.Hold]
           : JUDGMENT.flickRequiresGesture
             ? [NoteType.Tap, NoteType.Hold]
             : [NoteType.Tap, NoteType.Hold, NoteType.Flick];
@@ -231,21 +233,34 @@ export class PlaySession {
   }
 
   /**
-   * 推进到 seconds 时刻。`pointersDown` 是当前屏幕上的手指数，
-   * Drag 音符和长按都依赖它。
+   * 推进到 seconds 时刻。`pointersDown` 是当前屏幕上的手指数（含键盘按着的键），
+   * `keysDown` 是当前按着的字母键数量；Drag 和长按依赖它们，
+   * 电脑端键盘模式下的 Flick 也和 Drag 一样靠 `keysDown` 自动判定。
    */
-  update(seconds: number, pointersDown: number): void {
+  update(seconds: number, pointersDown: number, keysDown = 0): void {
     const notes = this.notes;
 
-    // 该判的都判掉：窗口内没被点到的直接 Miss；Drag 有手指就算过
+    // 该判的都判掉：窗口内没被点到的直接 Miss；
+    // Drag 和键盘模式的 Flick 要等音符走到判定线（seconds >= hitSeconds）时
+    // 有手指 / 按键按着才算，不能提前 0.16 秒就判掉消失
     for (let i = this.cursor; i < notes.length; i++) {
       const jn = notes[i];
       if (jn.hitSeconds - JUDGMENT.good > seconds) break;
       if (jn.resolved || jn.holding) continue;
 
-      if (jn.note.type === NoteType.Drag && pointersDown > 0) {
-        this.applyGrade(jn, Grade.Perfect, seconds);
-        continue;
+      if (
+        seconds >= jn.hitSeconds &&
+        seconds <= jn.hitSeconds + JUDGMENT.good &&
+        pointersDown > 0
+      ) {
+        if (jn.note.type === NoteType.Drag) {
+          this.applyGrade(jn, Grade.Perfect, seconds);
+          continue;
+        }
+        if (jn.note.type === NoteType.Flick && keysDown > 0) {
+          this.applyGrade(jn, Grade.Perfect, seconds);
+          continue;
+        }
       }
       if (seconds > jn.hitSeconds + JUDGMENT.good) {
         this.applyGrade(jn, Grade.Miss, seconds);

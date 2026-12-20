@@ -1416,10 +1416,11 @@ function fillTutorial(): void {
   $('tut-grace').textContent = String(JUDGMENT.holdGrace);
   $('tut-tail').textContent = String(JUDGMENT.holdTail);
   $('tut-judge').textContent =
-    `点按 / 滑动 / 长按头部的时机误差在 ±${JUDGMENT.perfect} 秒内是 Perfect，±${JUDGMENT.good} 秒内是 Good，再晚就算 Miss。` +
-    `长按要在头部按下，按到尾巴附近：末尾 ${JUDGMENT.holdTail} 秒内提前松手也算通过，` +
+    `Tap / Flick / Hold 头部的时机误差在 ±${JUDGMENT.perfect} 秒内是 Perfect，±${JUDGMENT.good} 秒内是 Good，再晚就算 Miss。` +
+    `Hold 要在头部按下，按到尾巴附近：末尾 ${JUDGMENT.holdTail} 秒内提前松手也算通过，` +
     `中途松手有 ${JUDGMENT.holdGrace} 秒宽限，超过就断成 Miss。` +
-    'Drag 在判定窗口内有手指或按键按着就自动 Perfect；Flick 必须真的划一下（键盘模式下按一下字母键也算）。';
+    'Drag 到判定线时只要有手指 / 按键按着就自动 Perfect（不会提前判掉）；' +
+    'Flick 需要划一下，电脑端用键盘时和 Drag 一样，到达判定线时按住任意字母键即可自动 Perfect，不需要卡点。';
   $('tut-score').textContent =
     '得分 = 90 万 × 准确率 + 10 万 × 最大连击占比，满分 1000000。' +
     `准确率里 Perfect 算 100%、Good 算 ${GOOD_ACCURACY_PERCENT}%、Miss 算 0；` +
@@ -1446,7 +1447,7 @@ function applyPlatformHints(): void {
   if (!input.fullKeyboard) return;
   $('tut-key-row').innerHTML =
     '<td><kbd>A</kbd>–<kbd>Z</kbd></td><td>整个键盘的字母都是点按键（一只手能盖的范围比 D F J K 大得多）；' +
-    '键盘做不出滑动，所以按字母也能打到滑动音符</td>';
+    '键盘模式下 Flick 和 Drag 一样，到判定线时按住任意键就自动 Perfect，不需要卡点</td>';
   $('tut-restart-row').innerHTML =
     '<td><kbd>R</kbd></td><td>只是普通点按键：不会暂停，也不会从头重来；重来请走暂停菜单</td>';
 }
@@ -1512,7 +1513,7 @@ app.ticker.add(() => {
   // 输入要在本帧推进之前处理，而且用的是事件发生时的时刻
   if (playMode && clock.isPlaying) {
     for (const event of input.poll()) session.handleInput(event);
-    session.update(seconds, input.pointersDown);
+    session.update(seconds, input.pointersDown, input.keysDown);
   } else {
     input.poll();
   }

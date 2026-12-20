@@ -79,6 +79,11 @@ export class InputTracker {
     return this.pointers.size + (this.keys.size > 0 ? 1 : 0);
   }
 
+  /** 当前按着的字母键数量（键盘模式下用来把 Flick 当作 Drag 自动判定） */
+  get keysDown(): number {
+    return this.keys.size;
+  }
+
   /** 取走这一帧积累的输入事件 */
   poll(): TapInput[] {
     if (this.queue.length === 0) return [];

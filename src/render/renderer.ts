@@ -904,6 +904,12 @@ export class ChartRenderer {
           isHold &&
           runtime.grade === Grade.Miss &&
           beats <= note.endBeats;
+        // Drag 命中后也别提前消失：让它一直走到判定线（长条 Drag 则到尾巴）
+        const resolvedDragRemaining =
+          runtime?.resolved === true &&
+          !runtime.holding &&
+          note.type === NoteType.Drag &&
+          beats <= note.endBeats;
         if (runtime?.resolved && !runtime.holding) {
           const age = seconds - runtime.resolvedAt;
           if (age >= 0 && age < EFFECT_MAX_SECONDS) {
@@ -912,7 +918,7 @@ export class ChartRenderer {
               this.spawnEffect(note.type, runtime.grade, ex, ey, -t.theta, age, scale);
             }
           }
-          if (!missedHoldRemaining) {
+          if (!missedHoldRemaining && !resolvedDragRemaining) {
             stats.noteSkips.resolved++;
             continue;
           }
