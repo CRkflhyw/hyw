@@ -72,7 +72,7 @@ Phigros 谱面预览与游玩：导入 `.pez` 谱面包，让谱面自己跑一�
 | Windows | [最新的 `hyw-*-win-setup.exe`](https://github.com/CRkflhyw/hyw/releases/latest) | NSIS 安装程序：双击安装，可以选安装目录；装完从桌面 / 开始菜单打开（约 120 MB） |
 | Linux | [Releases 里的 `hyw-*-linux.AppImage`](https://github.com/CRkflhyw/hyw/releases) | 免安装：`chmod +x` 后直接运行；没有 FUSE 可以用 `--appimage-extract`（约 122 MB） |
 | Android | [Releases 里的 `hyw-*.apk`](https://github.com/CRkflhyw/hyw/releases) | 手机开「允许安装未知来源」直接装。默认是 debug 签名，覆盖安装前要先卸载旧版（约 6.7 MB） |
-| iPhone | [Releases 里的 `hyw-*-unsigned.ipa`](https://github.com/CRkflhyw/hyw/releases) | **未签名**：用 Sideloadly / AltStore 配自己的 Apple ID 重签；免费 Apple ID 签名 7 天有效（约 3.4 MB） |
+| iPhone | [Releases 里的 `hyw-*-unsigned.ipa`](https://github.com/CRkflhyw/hyw/releases) | **未签名**：用 iLoader / Sideloadly / AltStore 配自己的 Apple ID 签名；免费 Apple ID 签名 7 天有效（约 3.4 MB） |
 
 Release 附件不用登录 GitHub 就能下载。注意：
 
@@ -469,8 +469,9 @@ charts/      构建进包里的默认谱面（只有 多呀2.0）
 升级到带验证码的版本后即可注册。
 
 **Q：iPhone 怎么装？**
-用未签名 IPA + Sideloadly / AltStore 配自己的 Apple ID 重签；免费账号签名 7 天有效，
+用未签名 IPA + iLoader / Sideloadly / AltStore 配自己的 Apple ID 重签；免费账号签名 7 天有效，
 到期重签即可。装了 TrollStore 的设备可以直接安装未签名 IPA。
+仓库根目录的 `hyw-unsigned.ipa` 是用旧 iOS 壳替换当前 `dist/` 重新打包的未签名包，方便直接在 Windows 上用 iLoader 安装。
 
 **Q：数据存在哪？怎么备份？**
 账号 / 成绩：`server/data.db`（SQLite，WAL）；桌面版也可以只在本地玩，不登录。
