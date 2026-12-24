@@ -41,3 +41,12 @@ export function isCapacitorApp(): boolean {
   }
   return location.protocol === 'capacitor:';
 }
+
+export type Platform = 'desktop' | 'mobile' | 'web';
+
+/** 当前运行在哪个端：电脑安装版 / 手机 App / 浏览器网页 */
+export function platformOf(): Platform {
+  if (isDesktopApp()) return 'desktop';
+  if (isCapacitorApp()) return 'mobile';
+  return 'web';
+}

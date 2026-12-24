@@ -34,15 +34,17 @@ Phigros 谱面预览与游玩：导入 `.pez` 谱面包，让谱面自己跑一�
   末尾 0.4 秒内提前松手也算通过，中途有 0.12 秒松手宽限，超过就断成 Miss；
   断开或漏掉的长条会压暗继续走到尾巴，不会在判定线处整根消失。
 - **Drag / Flick**：Drag（黄键）在判定线处只要有手指或按键按着就自动 Perfect，命中后会走到判定线
-  再消失；电脑端键盘模式下 Flick（红键）和 Drag 一样，到判定线时按住任意字母键自动 Perfect；
-  触屏 / 鼠标下 Flick 仍需要划一下。
+  再消失。Flick（红键）按平台区分：电脑端安装版和 Drag 一样，到判定线时按住鼠标 / 任意字母键自动 Perfect；
+  手机 App 端必须朝任意方向滑动；网页端两种都支持（滑动或像 Drag 一样按住自动判定）。
 - **打击特效**：按音符类型区分（点按双环星芒、拖曳小环、滑动交叉刀光、长按双环 + 持续脉冲、Miss 红叉），
   Perfect 金色、Good 浅蓝、Miss 红色。
-- **结算页**：游玩模式打完一首给分数、评级、准确率、各判定数量和最大连击，并记录本机最好成绩。
+- **结算页**：打完一首给分数、评级、准确率、各判定数量和最大连击；游玩模式记录本机最好成绩。
 - **谱面库与详情页**：导入的 `.pez` 会保存下来并进谱面库；点一张谱面先出详情页，显示曲绘、
   曲名、难度、谱师、作曲、音符数、时长、BPM 和本机最好成绩，再点「开始」。
-- **演示模式**：只按谱面播放，不判定、不结算，用来检查谱面写出来的观感。
-- 手机端锁横屏；用手机浏览器打开时竖屏会提示转屏，可以点掉。
+- **演示模式（Auto Play）**：自动演奏并在连击位置显示 Auto Play，结束后出结算画面，
+  但成绩不计入本机 / 云端纪录，用来检查谱面写出来的观感。
+- 手机端锁横屏；手机 App 去掉了键盘输入等电脑端功能，只保留触屏操作；
+  用手机浏览器打开网页版时竖屏会提示转屏，可以点掉。
 
 **谱面**
 
@@ -73,14 +75,14 @@ Phigros 谱面预览与游玩：导入 `.pez` 谱面包，让谱面自己跑一�
 | --- | --- | --- |
 | 网页版 | [https://crkflry.me/](https://crkflry.me/) | 浏览器打开就能玩，不用安装；账号和安装版共用同一个服务 |
 | Windows | [最新的 `hyw-*-win-setup.exe`](https://github.com/CRkflhyw/hyw/releases/latest) | NSIS 安装程序：双击安装，可以选安装目录；装完从桌面 / 开始菜单打开（约 120 MB） |
-| Linux | [Releases 里的 `hyw-*-linux.AppImage`](https://github.com/CRkflhyw/hyw/releases) | 免安装：`chmod +x` 后直接运行；没有 FUSE 可以用 `--appimage-extract`（约 122 MB） |
+| Linux | [Releases 里的 `hyw-*-linux.deb`](https://github.com/CRkflhyw/hyw/releases) | Debian / Ubuntu 安装包：`sudo apt install ./hyw-*-linux.deb`（或在文件管理器里双击用软件中心安装） |
 | Android | [Releases 里的 `hyw-*.apk`](https://github.com/CRkflhyw/hyw/releases) | 手机开「允许安装未知来源」直接装。默认是 debug 签名，覆盖安装前要先卸载旧版（约 6.7 MB） |
 | iPhone | [Releases 里的 `hyw-*-unsigned.ipa`](https://github.com/CRkflhyw/hyw/releases) | **未签名**：用 iLoader / Sideloadly / AltStore 配自己的 Apple ID 签名；免费 Apple ID 签名 7 天有效（约 3.4 MB） |
 
 Release 附件不用登录 GitHub 就能下载。注意：
 
 - **不是每个 Release 都有四端附件**：四段版本号（例如 `v3.0.1.1`）表示只更新桌面端，
-  里面只有 exe 和 AppImage；手机端找最近一个带 `.apk` / `-unsigned.ipa` 的版本。
+  里面只有 exe 和 .deb 安装包；手机端找最近一个带 `.apk` / `-unsigned.ipa` 的版本。
 - 所有包都只带 `多呀2.0` 一张谱面，CI 里有一道检查守着，第三方谱面不会混进去。
 - 每个 Release 还带一个 `hyw_web.txt`，里面是网页版地址，点开就能复制。
 - 版本改动记在 [CHANGELOG.md](CHANGELOG.md)，Release 说明由它自动生成。
@@ -111,7 +113,7 @@ npm run dev
 | `npm run build:web` | 构建可以公开的网页版：把 `charts/` 里除默认谱面外的 `.pez` 临时挪走，产物在 `dist/` |
 | `npm run preview` | 预览打包产物 |
 | `npm run check` | 只做类型检查（`tsc --noEmit`） |
-| `npm run check:judgment` | 判定层自检（评级边界、长条尾部结算与末段宽容、计分公式） |
+| `npm run check:judgment` | 判定层自检（评级边界、长条尾部结算与末段宽容、计分公式、Auto Play、三端 Flick 判定） |
 | `npm run check:chart` | 谱面解析自检（大角度旋转、旋转方向、多层相加、负 alpha、父线、时长） |
 | `npm run check:text` | 文字事件自检（显示时长、清除、打字机） |
 | `npm run check:server` | 账号服务自检（注册 / 登录 / 上传比较 / 跨账号隔离 / 鉴权 / CORS） |
@@ -122,22 +124,24 @@ npm run dev
 | `npm run server` | 单独起账号 / 云成绩服务（默认 8090） |
 | `npm run public` | 起「成绩服务 + 端口分流器」，官方公网入口用的就是它 |
 | `npm run exe` | 打 Windows 安装程序（产物在 `dist-exe/`） |
-| `npm run linux` | 打 Linux AppImage（只能在 Linux 上打） |
+| `npm run linux` | 打 Linux `.deb` 安装包（只能在 Linux 上打） |
 | `npm run mobile:sync` | 构建网页 + 同步到 Capacitor 原生工程 |
-| `npm run notes -- --tag v3.1.4` | 在终端预览某个版本的 Release 说明 |
+| `npm run notes -- --tag v3.1.5` | 在终端预览某个版本的 Release 说明 |
 
 ## 操作
 
+下面的键盘操作只适用于桌面版和网页版；手机 App 不接收键盘输入，只保留触屏操作。
+
 - <kbd>空格</kbd> / <kbd>Esc</kbd>：暂停 / 继续，不会直接退出；回主菜单点暂停菜单里的「返回主菜单」。
-- **整个键盘的字母**都能当点按用（判定不看位置，哪个字母都行；滑动音符按一下也算），
+- **整个键盘的字母**都能当点按用（判定不看位置，哪个字母都行），
   `D` `F` `J` `K` 只是其中四个。
 - <kbd>R</kbd> 只是普通点按键：不会暂停、不会从头重来、也不会刷新，重来走暂停菜单里的「重来」。
 - <kbd>←</kbd> <kbd>→</kbd>：暂停时前后跳 5 秒。
-- 鼠标左键 / 手指：在打歌画面上点按；按住不放可以按 Hold，按住拖动超过一小段距离算 Flick；
-  鼠标右键 / 中键不算判定输入；界面按钮不会被当成音符输入。
-- Drag / Flick 规则：Drag（黄键）到判定线时只要有手指或按键按着就自动 Perfect（不会提前判掉）；
-  Flick（红键）在触屏 / 鼠标下要划一下，电脑端键盘模式下和 Drag 一样，到判定线时按住任意字母键
-  自动 Perfect，不需要卡点。
+- 鼠标左键 / 手指：在打歌画面上点按；按住不放可以按 Hold；鼠标右键 / 中键不算判定输入；
+  界面按钮不会被当成音符输入。
+- Drag / Flick 规则：Drag（黄键）到判定线时只要有手指或按键按着就自动 Perfect（不会提前判掉）。
+  Flick（红键）——电脑版和 Drag 一样按住自动 Perfect；手机 App 要朝任意方向滑动（点一下不算）；
+  网页版两种都行（滑动，或像 Drag 一样按住）。
 - Hold 规则：头部按下定 Perfect / Good 并挂起，尾巴走完才结算连击和分数；末尾 `holdTail`（0.4 秒）
   内提前松手也算通过，中途松手有 `holdGrace`（0.12 秒）宽限，超过就断成 Miss。
 
@@ -147,10 +151,10 @@ npm run dev
 | --- | --- |
 | 判定偏移 | 音符总是晚到就调正、早到就调负，单位毫秒；按 ± 一次动 5ms，也可以直接填 |
 | 延迟校准 | 跟着 120 BPM 的「滴」声点四下，测出实际按键比节拍晚多少，点「应用这次结果」补进偏移 |
-| 演示模式 | 进谱面只播放、不判定、不结算 |
+| 演示模式（Auto Play） | 自动演奏并出结算，成绩不计入本机 / 云端纪录 |
 | 账号与云同步 | 登录 / 注册、绑定邮箱、忘记密码、删除账号、同步、清空本机成绩 |
 | 谱面库 | 显示导入谱面的保存位置；桌面版可以「打开谱面文件夹」 |
-| 窗口分辨率 | 只在打包的桌面版里出现：1280×720 / 1600×900 / 1920×1080 + 全屏，选一次就记住 |
+| 窗口分辨率 | 只在打包的桌面版里出现：档位按当前屏幕可用区域自适应（已扣除标题栏 / 边框），加全屏；最大化 / 全屏后切档也生效，选一次就记住 |
 | 服务器地址 | 留空连官方服务器（网页版用当前站点的 `/api`）；自建服务器时填自己的地址 |
 
 偏移和服务器地址存在浏览器 `localStorage` 里。偏移和具体设备的音频路径有关，
@@ -311,7 +315,7 @@ cp server/mail.example.json server/mail.json
 
 存到哪儿：
 
-- **桌面版**（exe / AppImage）：app 数据目录下的 `charts` 文件夹，是真的文件夹；
+- **桌面版**（exe / .deb）：app 数据目录下的 `charts` 文件夹，是真的文件夹；
   设置 →「谱面库」里有「打开谱面文件夹」；
 - **网页版 / 手机版**：浏览器的数据库（刷新、关掉再开都还在；换浏览器或清站点数据会丢）。
 
@@ -380,7 +384,7 @@ hyw.desktop()                 // 桌面版窗口尺寸状态；网页版是 null
 ```bash
 npm run build:web      # 公开网页版，dist/，只带默认谱面
 npm run exe            # Windows NSIS 安装程序，dist-exe/
-npm run linux          # Linux AppImage（只能在 Linux 上打）
+npm run linux          # Linux .deb 安装包（只能在 Linux 上打）
 npm run mobile:sync    # 构建并同步 Capacitor 工程，再用 Android Studio / Xcode 出包
 ```
 
@@ -402,7 +406,8 @@ npm run mobile:sync    # 构建并同步 Capacitor 工程，再用 Android Studi
    四个可选 Secrets：`ANDROID_KEYSTORE_BASE64` / `ANDROID_STORE_PASSWORD` /
    `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD`。
 3. **iOS 未签名 IPA**：产物是 `-unsigned.ipa`，需要玩家自己用 Sideloadly / AltStore 重签。
-4. **Windows NSIS** / **Linux AppImage**：electron-builder 构建，`--publish never`，
+   仓库里的 `.github/skip-ios` 存在时，gate 会跳过 iOS job、Release 说明里也不列 IPA（要重新出 IPA 删掉这个文件）。
+4. **Windows NSIS** / **Linux .deb**：electron-builder 构建，`--publish never`，
    最后由工作流统一上传 Release。
 5. **Release**：附带上一步的产物和自动生成的 `hyw_web.txt`，说明正文从 `CHANGELOG.md` 取。
 
@@ -417,7 +422,7 @@ npm run mobile:sync    # 构建并同步 Capacitor 工程，再用 Android Studi
 - 版本号跟着打包产物走：网页开发版永远是仓库最新，不单独发版本；
 - 发版前把 `package.json` / `package-lock.json` / `server/index.mjs` 的版本号改成同一个；
 - 在 `CHANGELOG.md` 增加 `## vX.Y.Z — 日期` 小节，标题格式不要改，`tools/release-notes.mjs` 靠它取正文；
-- 本地预览 Release 说明：`npm run notes -- --tag v3.1.4`。
+- 本地预览 Release 说明：`npm run notes -- --tag v3.1.5`。
 
 ## 项目结构
 

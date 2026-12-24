@@ -153,22 +153,36 @@ console.log('\n=== Drag 不需要点，只要有手指按着 ===');
   check('无手指 → Drag 也 Miss', s.stats.miss, 3);
 }
 
-console.log('\n=== Flick 需要滑动 ===');
+console.log('\n=== Flick：电脑端 / 手机端 / 网页端 ===');
 {
+  // 手机 App：只认滑动（任意方向由 InputTracker 按距离判断），按着不划不命中
   const s = new PlaySession();
+  s.flickAuto = false;
   s.setChart(chart);
   advance(s, 0, 3.3); // 把前三个音符耗掉，让第 4 拍的 Flick 成为最近的一个
   s.handleInput({ seconds: 4.0, kind: 'down', x: 0, y: 0 });
-  check('只点一下不判 Flick', s.stats.judged, 3);
+  check('手机端只点一下不判 Flick', s.stats.judged, 3);
 
   const s2 = new PlaySession();
+  s2.flickAuto = false;
   s2.setChart(chart);
   advance(s2, 0, 3.3);
   s2.handleInput({ seconds: 3.98, kind: 'down', x: 0, y: 0 });
-  s2.handleInput({ seconds: 4.0, kind: 'flick', x: 40, y: 0 });
-  check('滑动 → Flick 判定为 Perfect', { judged: s2.stats.judged, perfect: s2.stats.perfect }, { judged: 4, perfect: 1 });
+  s2.handleInput({ seconds: 4.0, kind: 'flick', x: -40, y: 30 }); // 任意方向都算
+  check('手机端滑动 → Flick 判定为 Perfect', { judged: s2.stats.judged, perfect: s2.stats.perfect }, { judged: 4, perfect: 1 });
 
-  // 桌面版整键盘模式：按键那一下不会把 Flick 提前当 Tap 判掉，等它到判定线自动 Perfect
+  const s2b = new PlaySession();
+  s2b.flickAuto = false;
+  s2b.setChart(chart);
+  advance(s2b, 0, 3.3, 0);
+  advance(s2b, 3.9, 4.2, 1, 0);
+  check(
+    '手机端按着不划 → Flick 仍然 Miss',
+    { judged: s2b.stats.judged, perfect: s2b.stats.perfect, miss: s2b.stats.miss },
+    { judged: 4, perfect: 0, miss: 4 },
+  );
+
+  // 电脑端整键盘模式：按键那一下不会把 Flick 提前当 Tap 判掉，等它到判定线自动 Perfect
   const s3 = new PlaySession();
   s3.setChart(chart);
   advance(s3, 0, 3.3);
@@ -179,28 +193,70 @@ console.log('\n=== Flick 需要滑动 ===');
     { judged: 3, perfect: 0 },
   );
 
-  // 电脑端键盘模式：Flick 和 Drag 一样，到判定线时按住任意键就自动 Perfect
+  // 电脑端键盘 / 指针按住：Flick 和 Drag 一样，到判定线时按着就自动 Perfect
   const s4 = new PlaySession();
   s4.setChart(chart);
   advance(s4, 0, 3.9, 0);
   s4.update(3.95, 0, 0);
-  check('键盘 Flick 到线前不提前判', s4.stats.perfect, 0);
+  check('Flick 到线前不提前判', s4.stats.perfect, 0);
   advance(s4, 3.95, 4.05, 1, 1);
   check(
-    '键盘按住任意键 → Flick 到线自动 Perfect（不需要卡点）',
+    '电脑端按住任意键 → Flick 到线自动 Perfect（不需要卡点）',
     { judged: s4.stats.judged, perfect: s4.stats.perfect },
     { judged: 4, perfect: 1 },
   );
 
-  // 触屏 / 鼠标（没有按字母键）仍然必须划一下
+  // 电脑端鼠标按住（没有键盘）：同样和 Drag 一样自动 Perfect
   const s5 = new PlaySession();
   s5.setChart(chart);
   advance(s5, 0, 3.3, 0);
-  advance(s5, 3.9, 4.2, 1, 0);
+  advance(s5, 3.9, 4.05, 1, 0);
   check(
-    '鼠标 / 手指按着不划 → Flick 仍然 Miss',
+    '电脑端鼠标按住 → Flick 到线自动 Perfect',
     { judged: s5.stats.judged, perfect: s5.stats.perfect, miss: s5.stats.miss },
-    { judged: 4, perfect: 0, miss: 4 },
+    { judged: 4, perfect: 1, miss: 3 },
+  );
+
+  // 电脑端 / 网页端：滑动也照样能用
+  const s6 = new PlaySession();
+  s6.setChart(chart);
+  advance(s6, 0, 3.3);
+  s6.handleInput({ seconds: 3.98, kind: 'down', x: 0, y: 0 });
+  s6.handleInput({ seconds: 4.0, kind: 'flick', x: 40, y: 0 });
+  check('自动模式下滑动也能命中 Flick', { judged: s6.stats.judged, perfect: s6.stats.perfect }, { judged: 4, perfect: 1 });
+}
+
+console.log('\n=== Auto Play（演示模式，不计成绩由主程序负责） ===');
+{
+  const s = new PlaySession();
+  s.autoPlay = true;
+  s.setChart(chart);
+  advance(s, 0, 7.1);
+  const stats = s.stats;
+  check(
+    '无输入自动全 Perfect / 无 Miss',
+    { perfect: stats.perfect, good: stats.good, miss: stats.miss },
+    { perfect: 5, good: 0, miss: 0 },
+  );
+  check(
+    'Auto Play 满分 Phi / 满连击',
+    { score: stats.score, rank: stats.rank, maxCombo: stats.maxCombo },
+    { score: 1000000, rank: 'Phi', maxCombo: 5 },
+  );
+  check('Auto Play 准确率 100%', stats.accuracy, 1);
+}
+{
+  const holdChart = parseChart(makeChart([{ ...tap(1), type: 2, endTime: [3, 0, 1] }]));
+  const s = new PlaySession();
+  s.autoPlay = true;
+  s.setChart(holdChart);
+  advance(s, 0, 1.5);
+  check('Auto Play 长条按住中不提前结算', s.stats.perfect, 0);
+  advance(s, 1.51, 3.05);
+  check(
+    'Auto Play 长条自动按到尾巴结算 Perfect',
+    { perfect: s.stats.perfect, miss: s.stats.miss },
+    { perfect: 1, miss: 0 },
   );
 }
 

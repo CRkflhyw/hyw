@@ -1,5 +1,5 @@
 /**
- * 打包桌面版：Windows 安装程序（NSIS）、Linux AppImage。
+ * 打包桌面版：Windows 安装程序（NSIS）、Linux .deb 安装包。
  *
  * 为什么要这个脚本而不是直接 `electron-builder`：
  * 打进包里的谱面 = 构建时 `charts/` 里的内容，而第三方/本地测试谱面（如 Algebra）
@@ -7,7 +7,7 @@
  * （`多呀2.0.pez`）以外的 .pez 临时挪走，保证包里**只有默认谱面**，跑完再原样放回来。
  *
  *   npm run exe        # Windows：dist-exe/hyw-win-setup.exe（安装程序，装出来是文件夹）
- *   npm run linux      # Linux：dist-exe/hyw-<版本>-linux.AppImage（要在 Linux 上打）
+ *   npm run linux      # Linux：dist-exe/hyw-<版本>-linux.deb（要在 Linux 上打）
  */
 
 import { spawnSync } from 'node:child_process';
@@ -74,7 +74,7 @@ try {
   //    想自己去建 GitHub Release，而这一步的环境里没有 GH_TOKEN，于是直接报错退出。
   //    发布交给 CI 的 gh release 那一步，别让它插手。
   if (TARGET === 'linux') {
-    run('npx', ['electron-builder', '--linux', 'AppImage', '--publish', 'never'], MIRRORS);
+    run('npx', ['electron-builder', '--linux', 'deb', '--publish', 'never'], MIRRORS);
   } else {
     run('npx', ['electron-builder', '--win', 'nsis', '--publish', 'never'], MIRRORS);
   }
@@ -84,6 +84,6 @@ try {
 
 console.log(
   TARGET === 'linux'
-    ? '\n完成：dist-exe/ 里的 hyw-*-linux.AppImage'
+    ? '\n完成：dist-exe/ 里的 hyw-*-linux.deb'
     : '\n完成：dist-exe/hyw-win-setup.exe（安装程序）',
 );

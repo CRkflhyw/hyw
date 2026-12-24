@@ -12,8 +12,10 @@ import { Grade, GRADE_ACCURACY, JUDGMENT, rankOf } from './judgment';
  * - 长按在**头部**判定 Perfect / Good 并挂起，**尾巴走完才结算**分数和连击；
  *   中途松手（超出 holdGrace）判 Miss，末尾 holdTail 秒内提前松手不算断
  * - Drag 音符不需要点：到达判定线时只要屏幕上有手指 / 按键按着就算 Perfect
- * - Flick 在触屏 / 鼠标下必须真的有滑动动作（见 JUDGMENT.flickRequiresGesture）；
- *   电脑端用键盘时和 Drag 一样：到达判定线时按住任意字母键就自动 Perfect
+ * - Flick 的判定方式分平台（由 `flickAuto` 控制）：
+ *   电脑端 / 网页把 Flick 当 Drag 一样自动判定；手机 App 必须滑动（任意方向）
+ * - 演示模式（Auto Play）由 `autoPlay` 控制：自动把所有音符判成 Perfect，
+ *   但主程序不会把这一局的成绩写进纪录
  */
 
 export interface NoteRuntime {
@@ -63,6 +65,18 @@ export class PlaySession {
   /** 第一个还没走完判定窗口的音符下标 */
   private cursor = 0;
   private readonly holding = new Set<JudgeNote>();
+
+  /**
+   * Flick 是否像 Drag 一样自动判定：到判定线时有指针 / 按键按着就 Perfect。
+   * 电脑端和网页端（两种都要）为 true；手机 App 为 false，只能滑动命中。
+   */
+  flickAuto = true;
+
+  /** 演示模式 / Auto Play：没有玩家输入，由 update() 自动把所有音符判成 Perfect */
+  autoPlay = false;
+
+  /** 这一局是否已经由 Auto Play 判过音符（中途关掉演示模式也不能把成绩算进纪录） */
+  usedAutoPlay = false;
 
   private perfect = 0;
   private good = 0;
@@ -127,6 +141,7 @@ export class PlaySession {
     this.maxCombo = 0;
     this.lastGrade = null;
     this.lastGradeAt = 0;
+    this.usedAutoPlay = false;
   }
 
   /** 渲染层用这个查音符当前状态；返回 undefined 表示这个音符不参与判定 */
@@ -233,37 +248,58 @@ export class PlaySession {
   }
 
   /**
-   * 推进到 seconds 时刻。`pointersDown` 是当前屏幕上的手指数（含键盘按着的键），
-   * `keysDown` 是当前按着的字母键数量；Drag 和长按依赖它们，
-   * 电脑端键盘模式下的 Flick 也和 Drag 一样靠 `keysDown` 自动判定。
+   * 推进到 seconds 时刻。`pointersDown` 是当前屏幕上的手指数（含键盘按着的键）。
+   * `keysDown` 保留给调用方兼容用；键盘按键已经计入 pointersDown，
+   * 所以电脑端 / 网页的 Flick 和 Drag 一样靠 pointersDown 自动判定。
    */
-  update(seconds: number, pointersDown: number, keysDown = 0): void {
+  update(seconds: number, pointersDown: number, _keysDown = 0): void {
     const notes = this.notes;
 
-    // 该判的都判掉：窗口内没被点到的直接 Miss；
-    // Drag 和键盘模式的 Flick 要等音符走到判定线（seconds >= hitSeconds）时
-    // 有手指 / 按键按着才算，不能提前 0.16 秒就判掉消失
-    for (let i = this.cursor; i < notes.length; i++) {
-      const jn = notes[i];
-      if (jn.hitSeconds - JUDGMENT.good > seconds) break;
-      if (jn.resolved || jn.holding) continue;
-
-      if (
-        seconds >= jn.hitSeconds &&
-        seconds <= jn.hitSeconds + JUDGMENT.good &&
-        pointersDown > 0
-      ) {
-        if (jn.note.type === NoteType.Drag) {
+    // 演示模式：不需要任何输入，音符到线自动 Perfect；长条自动按到尾巴
+    if (this.autoPlay) {
+      for (let i = this.cursor; i < notes.length; i++) {
+        const jn = notes[i];
+        if (jn.hitSeconds > seconds) break;
+        if (jn.resolved || jn.holding) continue;
+        this.usedAutoPlay = true;
+        if (jn.note.type === NoteType.Hold) {
+          jn.headGrade = Grade.Perfect;
+          jn.grade = Grade.Perfect;
+          jn.holding = true;
+          jn.lastHeldAt = seconds;
+          this.holding.add(jn);
+          this.lastGrade = Grade.Perfect;
+          this.lastGradeAt = seconds;
+        } else {
           this.applyGrade(jn, Grade.Perfect, seconds);
-          continue;
-        }
-        if (jn.note.type === NoteType.Flick && keysDown > 0) {
-          this.applyGrade(jn, Grade.Perfect, seconds);
-          continue;
         }
       }
-      if (seconds > jn.hitSeconds + JUDGMENT.good) {
-        this.applyGrade(jn, Grade.Miss, seconds);
+    } else {
+      // 该判的都判掉：窗口内没被点到的直接 Miss；
+      // Drag 和自动模式的 Flick 要等音符走到判定线（seconds >= hitSeconds）时
+      // 有手指 / 按键按着才算，不能提前 0.16 秒就判掉消失
+      for (let i = this.cursor; i < notes.length; i++) {
+        const jn = notes[i];
+        if (jn.hitSeconds - JUDGMENT.good > seconds) break;
+        if (jn.resolved || jn.holding) continue;
+
+        if (
+          seconds >= jn.hitSeconds &&
+          seconds <= jn.hitSeconds + JUDGMENT.good &&
+          pointersDown > 0
+        ) {
+          if (jn.note.type === NoteType.Drag) {
+            this.applyGrade(jn, Grade.Perfect, seconds);
+            continue;
+          }
+          if (jn.note.type === NoteType.Flick && this.flickAuto) {
+            this.applyGrade(jn, Grade.Perfect, seconds);
+            continue;
+          }
+        }
+        if (seconds > jn.hitSeconds + JUDGMENT.good) {
+          this.applyGrade(jn, Grade.Miss, seconds);
+        }
       }
     }
 
@@ -283,7 +319,7 @@ export class PlaySession {
         this.applyGrade(jn, jn.headGrade, seconds);
         continue;
       }
-      if (pointersDown > 0) {
+      if (this.autoPlay || pointersDown > 0) {
         jn.lastHeldAt = seconds;
         continue;
       }

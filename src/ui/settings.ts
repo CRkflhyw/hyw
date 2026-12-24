@@ -14,7 +14,7 @@ const SETTINGS_KEY = 'hyw.settings';
 export interface Settings {
   /** 判定偏移，秒。正数表示谱面相对音乐更晚（音符看起来来得更晚） */
   offset: number;
-  /** 演示模式：进谱面只按谱面播放一遍，不做判定、不出结算 */
+  /** 演示模式（Auto Play）：自动演奏并出结算，成绩不计入纪录 */
   demoMode: boolean;
   /** 账号服务器地址，例如 http://192.168.1.15:8090。留空 = 官方服务器（网页版是同源 /api） */
   serverUrl: string;

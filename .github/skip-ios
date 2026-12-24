@@ -1,0 +1,2 @@
+这个文件存在时，打包工作流只出 Windows / Linux / Android，不出 iOS 未签名 IPA。
+要重新出 IPA 时删掉这个文件即可。

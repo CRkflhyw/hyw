@@ -30,12 +30,87 @@ if (process.env.HYW_SMOKE === '1') {
  */
 const DEFAULT_SIZE = { width: 1280, height: 720 };
 const MIN_SIZE = { width: 960, height: 540 };
-/** 设置页里给的几档，随便填的数也接受，但会夹到屏幕工作区里 */
-const PRESETS = [
-  { width: 1280, height: 720 },
-  { width: 1600, height: 900 },
-  { width: 1920, height: 1080 },
-];
+
+/** 窗口边框 + 标题栏占掉的尺寸（DIP）。必须从屏幕可用区域里扣掉，否则窗口会超出屏幕 */
+let frameCache = null;
+
+function clamp(value, min, max) {
+  return Math.min(Math.max(Number(value) || min, min), max);
+}
+
+/**
+ * 夹到 [min, max] 并向下取偶数。
+ * Windows 在 125% / 150% 缩放下会把奇数 DIP 尺寸向上取整，导致外框比算出来的多 1~2px
+ * 又顶出屏幕可用区域；偶数尺寸换算成物理像素是整数，不会出现这个问题。
+ */
+function clampEven(value, min, max) {
+  const bounded = clamp(value, min, max);
+  return Math.max(min, Math.floor(bounded / 2) * 2);
+}
+
+/**
+ * 量当前窗口边框占的尺寸。全屏 / 最大化时 bounds 和内容区关系不同，
+ * 用普通状态量到的缓存值。
+ */
+function frameSize(win) {
+  if (!win.isFullScreen() && !win.isMaximized()) {
+    const bounds = win.getBounds();
+    const [contentWidth, contentHeight] = win.getContentSize();
+    const width = Math.max(0, bounds.width - contentWidth);
+    const height = Math.max(0, bounds.height - contentHeight);
+    if (width > 0 || height > 0) frameCache = { width, height };
+  }
+  return frameCache ?? { width: 16, height: 40 };
+}
+
+/**
+ * 把期望的内容区尺寸夹到当前显示器的可用区域里（已扣除标题栏 / 边框）。
+ * 返回实际能用的内容区尺寸、屏幕可用区域和边框尺寸。
+ */
+function fitContentSize(win, width, height) {
+  const display = screen.getDisplayMatching(win.getBounds());
+  const area = display.workArea;
+  const frame = frameSize(win);
+  const maxWidth = Math.max(MIN_SIZE.width, area.width - frame.width);
+  const maxHeight = Math.max(MIN_SIZE.height, area.height - frame.height);
+  return {
+    width: clampEven(width, MIN_SIZE.width, maxWidth),
+    height: clampEven(height, MIN_SIZE.height, maxHeight),
+    area,
+    frame,
+    maxWidth,
+    maxHeight,
+  };
+}
+
+/**
+ * 按当前屏幕尺寸给设置页生成几档窗口分辨率。
+ * 每档都保证「内容区 + 标题栏 / 边框」能完整放进屏幕可用区域，
+ * 不会再出现所有档位都被压成同一个尺寸、或者点了 1920×1080 反而超出屏幕的情况。
+ */
+function contentPresets(win) {
+  const fit = fitContentSize(win, DEFAULT_SIZE.width, DEFAULT_SIZE.height);
+  const maxWidth = fit.maxWidth;
+  const maxHeight = fit.maxHeight;
+  const fit169Height = Math.min(maxHeight, Math.floor((maxWidth * 9) / 16));
+  const fit169Width = Math.min(maxWidth, Math.round((fit169Height * 16) / 9));
+
+  const sizes = [];
+  const add = (width, height) => {
+    const item = {
+      width: clampEven(Math.round(width), MIN_SIZE.width, maxWidth),
+      height: clampEven(Math.round(height), MIN_SIZE.height, maxHeight),
+    };
+    if (!sizes.some((preset) => preset.width === item.width && preset.height === item.height)) {
+      sizes.push(item);
+    }
+  };
+  add(MIN_SIZE.width, MIN_SIZE.height);
+  add(fit169Width * 0.75, fit169Height * 0.75);
+  add(fit169Width, fit169Height);
+  add(maxWidth, maxHeight);
+  return sizes.sort((a, b) => a.width - b.width || a.height - b.height);
+}
 
 function stateFile() {
   return join(app.getPath('userData'), 'window.json');
@@ -68,7 +143,52 @@ function saveWindowState(win) {
 
 function currentSizePayload(win) {
   const [width, height] = win.getContentSize();
-  return { width, height, fullScreen: win.isFullScreen(), presets: PRESETS };
+  return {
+    width,
+    height,
+    fullScreen: win.isFullScreen(),
+    maximized: win.isMaximized(),
+    presets: contentPresets(win),
+  };
+}
+
+/** 把窗口内容区设成指定尺寸，并保证外框完整待在屏幕可用区域里 */
+function applyContentSize(win, width, height, center = false) {
+  const fit = fitContentSize(win, width, height);
+  const outerWidth = fit.width + fit.frame.width;
+  const outerHeight = fit.height + fit.frame.height;
+  let x;
+  let y;
+  if (center) {
+    x = fit.area.x + Math.round((fit.area.width - outerWidth) / 2);
+    y = fit.area.y + Math.round((fit.area.height - outerHeight) / 2);
+  } else {
+    const bounds = win.getBounds();
+    x = Math.min(
+      Math.max(bounds.x, fit.area.x),
+      Math.max(fit.area.x, fit.area.x + fit.area.width - outerWidth),
+    );
+    y = Math.min(
+      Math.max(bounds.y, fit.area.y),
+      Math.max(fit.area.y, fit.area.y + fit.area.height - outerHeight),
+    );
+  }
+  win.setPosition(Math.round(x), Math.round(y));
+  win.setContentSize(fit.width, fit.height);
+
+  // 个别 DPI 下系统仍可能取整 1px，检查外框是否真的塞进可用区域，超了就再收一点
+  let appliedWidth = fit.width;
+  let appliedHeight = fit.height;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const bounds = win.getBounds();
+    const overWidth = bounds.width - fit.area.width;
+    const overHeight = bounds.height - fit.area.height;
+    if (overWidth <= 0 && overHeight <= 0) break;
+    appliedWidth = Math.max(MIN_SIZE.width, appliedWidth - Math.max(0, overWidth));
+    appliedHeight = Math.max(MIN_SIZE.height, appliedHeight - Math.max(0, overHeight));
+    win.setContentSize(appliedWidth, appliedHeight);
+  }
+  return { ...fit, width: appliedWidth, height: appliedHeight };
 }
 
 // 必须在 app ready 之前注册
@@ -141,10 +261,8 @@ function importedChartFile(requestUrl) {
 
 async function main() {
   const saved = loadWindowState();
-  const workArea = screen.getPrimaryDisplay().workAreaSize;
-  const clamp = (value, min, max) => Math.min(Math.max(Number(value) || min, min), max);
-  const width = clamp(saved.width ?? DEFAULT_SIZE.width, MIN_SIZE.width, workArea.width);
-  const height = clamp(saved.height ?? DEFAULT_SIZE.height, MIN_SIZE.height, workArea.height);
+  const width = Number.isFinite(saved.width) ? saved.width : DEFAULT_SIZE.width;
+  const height = Number.isFinite(saved.height) ? saved.height : DEFAULT_SIZE.height;
 
   const win = new BrowserWindow({
     width,
@@ -153,6 +271,7 @@ async function main() {
     minHeight: MIN_SIZE.height,
     // width/height 指的是画面区域（不含标题栏）——设置页里的「分辨率」就是它
     useContentSize: true,
+    show: false,
     backgroundColor: '#05070c',
     title: 'hyw',
     autoHideMenuBar: true,
@@ -164,6 +283,17 @@ async function main() {
     },
   });
   Menu.setApplicationMenu(null);
+
+  // 窗口先按上次的尺寸创建，再扣掉标题栏 / 边框夹进屏幕可用区域并居中，
+  // 避免默认的 1280×720 在 150% 缩放的 1080p 屏上顶出任务栏 / 屏幕边缘
+  frameCache = null;
+  const initialFrame = frameSize(win);
+  const initialFit = fitContentSize(win, width, height);
+  win.setMinimumSize(
+    MIN_SIZE.width + initialFrame.width,
+    MIN_SIZE.height + initialFrame.height,
+  );
+  applyContentSize(win, initialFit.width, initialFit.height, true);
   if (saved.fullScreen) win.setFullScreen(true);
 
   // 设置页 ←→ 窗口：尺寸变化同步给页面，并把尺寸记到 userData 里，下次开窗就是这么大
@@ -177,17 +307,29 @@ async function main() {
   win.on('leave-full-screen', notifySize);
 
   ipcMain.handle('hyw:window-size', () => currentSizePayload(win));
-  ipcMain.handle('hyw:set-window-size', (_event, size) => {
-    const area = screen.getDisplayMatching(win.getBounds()).workArea;
-    const targetWidth = clamp(size?.width, MIN_SIZE.width, area.width);
-    const targetHeight = clamp(size?.height, MIN_SIZE.height, area.height);
-    if (win.isFullScreen()) win.setFullScreen(false);
-    // 先挪回屏幕内再改尺寸：窗口原本贴在右边时，从 1280 拉到 1920 会有一半顶出屏幕
-    const bounds = win.getBounds();
-    const x = Math.min(Math.max(bounds.x, area.x), Math.max(area.x, area.x + area.width - targetWidth));
-    const y = Math.min(Math.max(bounds.y, area.y), Math.max(area.y, area.y + area.height - targetHeight));
-    win.setPosition(x, y);
-    win.setContentSize(targetWidth, targetHeight);
+  ipcMain.handle('hyw:set-window-size', async (_event, size) => {
+    // 全屏 / 最大化时直接 setContentSize 不会生效，要先退出来并等系统完成切换
+    if (win.isFullScreen()) {
+      win.setFullScreen(false);
+      await new Promise((resolve) => {
+        const timer = setTimeout(resolve, 500);
+        win.once('leave-full-screen', () => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+    }
+    if (win.isMaximized()) {
+      win.unmaximize();
+      await new Promise((resolve) => {
+        const timer = setTimeout(resolve, 500);
+        win.once('unmaximize', () => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+    }
+    applyContentSize(win, size?.width ?? MIN_SIZE.width, size?.height ?? MIN_SIZE.height);
     return currentSizePayload(win);
   });
   ipcMain.handle('hyw:set-full-screen', (_event, on) => {
@@ -280,6 +422,7 @@ async function main() {
     app.exit(1);
     return;
   }
+  win.once('ready-to-show', () => win.show());
   await win.loadURL(ENTRY);
 
   if (process.env.HYW_SMOKE === '1') {

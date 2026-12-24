@@ -1,7 +1,7 @@
 /**
  * 生成桌面版的图标（electron/icon.png，512×512）。
  *
- * Linux 的 AppImage 必须有图标才打得出来，Windows 那边用的是 electron-builder 的默认图标，
+ * Linux 的 .deb 安装包必须有图标才打得出来，Windows 那边用的是 electron-builder 的默认图标，
  * 这里顺手画一个不那么像「原生 Electron」的：深色底 + 一条白色判定线 + 三根音符条，
  * 用的就是游戏里那三种颜色。纯手写 PNG 编码，不引依赖。
  *

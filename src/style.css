@@ -603,19 +603,17 @@ button:hover {
   font-variant-numeric: tabular-nums;
 }
 
-/* 演示模式的角标：免得忘了自己在观赏，还奇怪怎么没判定 */
-.watch-badge {
-  position: fixed;
-  top: 62px;
-  right: 16px;
-  z-index: 2;
-  padding: 3px 10px;
-  border-radius: 999px;
-  border: 1px solid rgba(150, 180, 220, 0.28);
-  background: rgba(14, 18, 28, 0.55);
-  color: #9db2d0;
-  font-size: 11px;
-  pointer-events: none;
+/* 平台显隐：手机 App 去掉电脑端功能 / 提示 */
+.mobile-only {
+  display: none !important;
+}
+
+body.platform-mobile .desktop-only {
+  display: none !important;
+}
+
+body.platform-mobile .mobile-only {
+  display: revert !important;
 }
 
 /* —————————————— 暂停浮层 —————————————— */
@@ -929,6 +927,20 @@ kbd {
   font-size: 11px;
   letter-spacing: 0.32em;
   color: rgba(200, 220, 245, 0.6);
+}
+
+/* 演示模式 / Auto Play：小号 Auto Play 标签 + 正常连击数字 + 判定文字 */
+#combo[data-auto="1"] {
+  opacity: 0.95;
+}
+
+.combo-auto {
+  margin-bottom: 2px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  color: rgba(200, 220, 245, 0.65);
+  line-height: 1.2;
 }
 
 /* 数字变化时轻轻弹一下 */

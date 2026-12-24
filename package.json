@@ -1,7 +1,7 @@
 {
   "name": "hyw",
   "private": true,
-  "version": "3.1.4",
+  "version": "3.1.5",
   "type": "module",
   "license": "MIT",
   "scripts": {
@@ -76,7 +76,7 @@
     },
     "linux": {
       "target": [
-        "AppImage"
+        "deb"
       ],
       "category": "Game",
       "artifactName": "hyw-${version}-linux.${ext}",
@@ -104,6 +104,7 @@
   },
   "description": "Phigros 谱面预览与游玩：导入 .pez 谱面包，让谱面自己跑一遍看效果，或者亲自上手打。",
   "author": {
-    "name": "CRkflhyw"
+    "name": "CRkflhyw",
+    "email": "crkfl@qq.com"
   }
 }

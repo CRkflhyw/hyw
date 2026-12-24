@@ -1,5 +1,5 @@
 /**
- * 桌面版（打包出来的 exe / AppImage）才有的能力。
+ * 桌面版（打包出来的 exe / .deb）才有的能力。
  *
  * Electron 通过 preload 把 `window.hywDesktop` 挂到页面上；网页版和手机版没有这个桥，
  * 相关的界面（窗口分辨率、把谱面存进文件夹）靠它来判断，不用猜环境。
@@ -10,7 +10,9 @@ export interface WindowSizeState {
   width: number;
   height: number;
   fullScreen: boolean;
-  /** 主进程给的几档可选尺寸 */
+  /** 是否最大化（最大化时下面两档不会高亮） */
+  maximized?: boolean;
+  /** 主进程按当前屏幕可用区域算好的几档可选尺寸 */
   presets?: { width: number; height: number }[];
 }
 

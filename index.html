@@ -21,7 +21,7 @@
         <nav class="menu">
           <button id="go-import" class="menu-item primary" type="button">
             <span class="menu-label">导入谱面</span>
-            <span class="menu-note">拖进来或选文件，会存进谱面库</span>
+            <span class="menu-note" id="import-note">拖进来或选文件，会存进谱面库</span>
           </button>
           <button id="go-tutorial" class="menu-item" type="button">
             <span class="menu-label">新手教程</span>
@@ -39,23 +39,24 @@
 
         <section class="home-updates" aria-label="更新内容">
           <div class="updates-head">
-            <span class="updates-version">v3.1.4</span>
+            <span class="updates-version">v3.1.5</span>
             <span class="updates-title">更新内容</span>
           </div>
           <ul class="updates-list">
-            <li>Drag（黄键）改成到达判定线时才判定，命中后会走到判定线再消失，不再提前 0.16 秒判掉</li>
-            <li>电脑端键盘模式下 Flick（红键）改成和 Drag 一样的自动判定：到线时按住任意字母键就 Perfect</li>
-            <li>新手教程里的四种音符改用英文名：Tap / Drag / Flick / Hold</li>
+            <li>演示模式改成 Auto Play：去掉“演示模式”角标，连击位置上方显示小号 Auto Play，下面照常显示连击数和 Perfect 判定；自动演奏并出结算，成绩不计入本机 / 云端纪录</li>
+            <li>Flick（红键）按平台区分：电脑端和 Drag 一样按住自动 Perfect；手机端要朝任意方向滑动；网页端两种都支持</li>
+            <li>修复电脑端分辨率：档位按当前屏幕可用区域自适应，窗口不再超出屏幕；最大化 / 全屏后切换生效，跨屏或缩放变化时画布跟随 DPI</li>
+            <li>手机 App 去掉键盘操作与电脑端提示；Linux 包改成 .deb 安装包</li>
           </ul>
           <details class="updates-more">
             <summary>更早的版本</summary>
+            <p><b>v3.1.4</b>　Drag 到判定线才判定并在命中后走到线再消失；电脑端键盘 Flick 改成 Drag 式自动判定；教程音符改用英文名 Tap / Drag / Flick / Hold。</p>
             <p><b>v3.1.3</b>　打击特效重做（点按双环星芒、拖曳小环、滑动交叉刀光、长按双环 + 持续脉冲、Miss 红叉）；Perfect 金色 / Good 浅蓝；断掉或漏掉的长条压暗继续走到尾巴。</p>
             <p><b>v3.1.2</b>　判定线旋转方向修正（正角度顺时针）；负 alpha 隐藏正在按住的长条和特效；长条尾巴结算与末段宽容；R 键不再暂停 / 重来；教程重写与主页更新内容。</p>
-            <p><b>v3.1.1</b>　暂停 / 继续不再偏移；切窗口不再卡键；手机端默认服务器修复；输入框不再吞按键；负 alpha 隐藏音符。</p>
           </details>
         </section>
 
-        <p class="footnote">打歌时空格暂停 / 继续　·　<span id="foot-keys">D F J K 也可以当点按用</span>　·　<button id="go-account-quick" class="link" type="button">账号</button></p>
+        <p class="footnote"><span class="desktop-only">打歌时空格暂停 / 继续　·　<span id="foot-keys">D F J K 也可以当点按用</span>　·　</span><span class="mobile-only">打歌时点右上角暂停　·　</span><button id="go-account-quick" class="link" type="button">账号</button></p>
       </div>
     </section>
 
@@ -68,7 +69,7 @@
         </header>
 
         <div id="drop-zone">
-          <div class="drop-title">把 <code>.pez</code> 文件拖到这里</div>
+          <div class="drop-title" id="drop-title">把 <code>.pez</code> 文件拖到这里</div>
           <div class="drop-actions">
             <label id="file-label" for="file" class="button-like">选择文件</label>
             <input id="file" type="file" accept=".pez" hidden />
@@ -131,7 +132,7 @@
               做出对应动作就算命中。和 Phigros 一样，<strong>判定只看时机、不看位置</strong>：手指 / 鼠标点屏幕哪里都行；
               但每个音符都要单独按一下，同一时刻有两个音符就要按两下。
             </p>
-            <p>
+            <p class="desktop-only">
               打歌时没有进度条。检查谱面时可以先暂停，用 <kbd>←</kbd> <kbd>→</kbd> 前后跳 5 秒，
               或者在控制台执行 <code>hyw.seek(秒数)</code>。
             </p>
@@ -150,7 +151,7 @@
               </li>
               <li>
                 <span class="demo flick"></span>
-                <div><b>Flick</b><span>粉色带白尖角。到线时朝任意方向划一下；电脑端用键盘时和 Drag 一样，到判定线时按住任意字母键即可自动判定。</span></div>
+                <div><b>Flick</b><span id="tut-flick-desc">粉色带白尖角。到判定线时朝任意方向划一下（点一下不算）。</span></div>
               </li>
               <li>
                 <span class="demo hold"></span>
@@ -167,12 +168,12 @@
           <section class="tut-block">
             <h3>操作方式</h3>
             <table class="tut-keys">
-              <tr><td><kbd>空格</kbd> / <kbd>Esc</kbd></td><td>暂停 / 继续（暂停菜单里可以继续、重来、进设置或回主菜单）</td></tr>
-              <tr id="tut-key-row"><td><kbd>D</kbd> <kbd>F</kbd> <kbd>J</kbd> <kbd>K</kbd></td><td>也可以当点按用（键盘上打谱更方便）</td></tr>
-              <tr id="tut-restart-row"><td><kbd>R</kbd></td><td>只是普通点按键：不会暂停，也不会从头重来；重来请走暂停菜单</td></tr>
-              <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>暂停状态下前后跳 5 秒，检查谱面用</td></tr>
-              <tr><td>鼠标左键 / 触屏</td><td>点画面任意位置 = Tap；按住不放 = Hold；按住后拖动超过一小段距离 = Flick。鼠标右键不会触发判定。</td></tr>
-              <tr><td><kbd>F11</kbd>（桌面版）</td><td>切换全屏；窗口尺寸在「设置 → 窗口分辨率」里选，选完会记住</td></tr>
+              <tr class="desktop-only"><td><kbd>空格</kbd> / <kbd>Esc</kbd></td><td>暂停 / 继续（暂停菜单里可以继续、重来、进设置或回主菜单）</td></tr>
+              <tr id="tut-key-row" class="desktop-only"><td><kbd>D</kbd> <kbd>F</kbd> <kbd>J</kbd> <kbd>K</kbd></td><td>也可以当点按用（键盘上打谱更方便）</td></tr>
+              <tr id="tut-restart-row" class="desktop-only"><td><kbd>R</kbd></td><td>只是普通点按键：不会暂停，也不会从头重来；重来请走暂停菜单</td></tr>
+              <tr class="desktop-only"><td><kbd>←</kbd> <kbd>→</kbd></td><td>暂停状态下前后跳 5 秒，检查谱面用</td></tr>
+              <tr id="tut-pointer-row"><td>触屏</td><td>点画面任意位置 = Tap；按住不放 = Hold；按住后朝任意方向划一下 = Flick（点一下不算）。</td></tr>
+              <tr class="desktop-only"><td><kbd>F11</kbd>（桌面版）</td><td>切换全屏；窗口尺寸在「设置 → 窗口分辨率」里选，选完会记住</td></tr>
             </table>
           </section>
 
@@ -190,9 +191,9 @@
             <ul class="tut-list">
               <li><b>左上角</b>是分数、实时评级和准确率，<b>正上方</b>是连击，命中时画面中间会跳出 Perfect / Good / Miss。</li>
               <li><b>左下角</b>是歌名、<b>右下角</b>是难度；左侧留白里的信息框写着谱师、作曲、音符数、BPM 和本机最好成绩（窗口太窄时信息框会浮在画面上，播放中自动淡出）。</li>
-              <li><b>暂停与重来</b>：右上角按钮或空格 / Esc 暂停；暂停后可以继续、重来、进设置或回主菜单。R 键不是重来键，打歌时它会当作普通点按键。</li>
+              <li><b>暂停与重来</b>：右上角按钮<span class="desktop-only">或空格 / Esc</span>暂停；暂停后可以继续、重来、进设置或回主菜单。<span class="desktop-only">R 键不是重来键，打歌时它会当作普通点按键。</span></li>
               <li><b>结算</b>：游玩模式打完一首会出结算页，写着分数、评级、准确率、各判定数量、最大连击和是否新纪录；成绩自动存本机。</li>
-              <li><b>演示模式</b>（设置里打开）：进谱面只播放、不判定、不出结算，用来检查谱面写出来的观感。</li>
+              <li><b>演示模式（Auto Play）</b>（设置里打开）：自动演奏并出结算，打歌时在连击位置显示 Auto Play；成绩不计入本机 / 云端纪录，用来检查谱面写出来的观感。</li>
               <li><b>偏移与校准</b>：觉得音符总是早到或晚到，去设置里 ±5ms 微调，或者用「点四下」校准一次；数值会记住。</li>
               <li><b>谱面库</b>：拖进来的谱面会保存下来（桌面版存进谱面文件夹，网页 / 手机版存在浏览器里）；
                 点一张谱面先出详情页（曲绘、信息、本机最好），点「开始」才进游戏。</li>
@@ -200,7 +201,7 @@
             </ul>
           </section>
 
-          <section class="tut-block">
+          <section class="tut-block desktop-only">
             <h3>给制谱者 / 排查谱面</h3>
             <ul class="tut-list">
               <li>把 <code>.pez</code> 放进项目的 <code>charts/</code> 目录，刷新页面就会出现在谱面库里；直接拖进页面则会存进「已导入」那份。</li>
@@ -234,10 +235,8 @@
         <div class="hud-acc"><span id="acc">100.00%</span></div>
       </div>
 
-      <div id="combo" hidden><b id="combo-num">0</b><span>连击</span></div>
+      <div id="combo" hidden><div id="combo-auto" class="combo-auto" hidden>Auto Play</div><b id="combo-num">0</b><span id="combo-label">连击</span></div>
       <div id="judge-text" hidden></div>
-
-      <div id="watch-badge" class="watch-badge" hidden>演示模式</div>
       <button id="pause-btn" class="pause-btn" type="button" hidden aria-label="暂停">
         <span></span><span></span>
       </button>
@@ -337,7 +336,7 @@
           <h3>游玩</h3>
           <label class="switch-row">
             <input id="demo-mode" type="checkbox" />
-            <span>演示模式：进谱面只按谱面播放，不做判定、不出结算</span>
+            <span>演示模式（Auto Play）：自动演奏并出结算，成绩不计入纪录</span>
           </label>
         </section>
 
@@ -345,8 +344,9 @@
         <section class="setting-block" id="setting-window" hidden>
           <h3>窗口分辨率</h3>
           <p class="setting-note">
-            选一次就记住了，下次开窗口直接是这么大。这里说的是<b>画面区域</b>（不含标题栏和边框），
-            也就是谱面能用的像素范围；窗口边框手动拖也行，F11 或右边的按钮切全屏。
+            选一次就记住了，下次开窗口直接是这么大。档位会按当前屏幕可用区域自动调整（已扣除标题栏和边框），
+            窗口不会超出屏幕或任务栏；最大化 / 全屏后点档位也会生效。这里说的是<b>画面区域</b>，
+            窗口边框手动拖也行，F11 或右边的按钮切全屏。
           </p>
           <div id="window-presets" class="preset-row"></div>
           <p id="window-size-note" class="setting-note"></p>

@@ -14,6 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       desktop_only: ${{ steps.check.outputs.desktop_only }}
+      platforms: ${{ steps.platforms.outputs.platforms }}
     steps:
       - id: check
         run: |
@@ -23,6 +24,21 @@ jobs:
           else
             echo "desktop_only=false" >> "$GITHUB_OUTPUT"
           fi
+
+      - uses: actions/checkout@v4
+
+      - id: platforms
+        name: 决定这次出哪些平台
+        run: |
+          if [ "${{ steps.check.outputs.desktop_only }}" = "true" ]; then
+            platforms="win,linux"
+          elif [ -f .github/skip-ios ]; then
+            platforms="win,linux,apk"
+          else
+            platforms="win,linux,apk,ipa"
+          fi
+          echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
+          echo "::notice::这次要出的包：$platforms"
 
       # 源码里的官方地址是脱敏占位符；真地址只在 GitHub Secret 里，
       # 打包时通过 VITE_HYW_API 注入。没配就宁可让 CI 失败，也别发出一批连不上服务器的包。
@@ -145,7 +161,8 @@ jobs:
           cp "$APK" "$ASSET"
           # 正文（含「这一版改了什么」）统一由脚本从 CHANGELOG.md 生成，三个 job 写的是同一份
           node tools/release-notes.mjs --tag "$GITHUB_REF_NAME" \
-            --signed="${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}" > "$RUNNER_TEMP/notes.md"
+            --signed="${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}" \
+            --platforms="${{ needs.gate.outputs.platforms }}" > "$RUNNER_TEMP/notes.md"
           for attempt in 1 2 3 4 5; do
             if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
               # 重跑同一个 tag：Release 已存在，更新说明并覆盖附件
@@ -236,7 +253,7 @@ jobs:
           # 只出 Windows 的那种版本（四段版本号），正文里就别提手机端安装包了
           node tools/release-notes.mjs --tag "$GITHUB_REF_NAME" \
             --signed="${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}" \
-            --platforms="${{ needs.gate.outputs.desktop_only == 'true' && 'win,linux' || 'win,linux,apk,ipa' }}" > notes.md
+            --platforms="${{ needs.gate.outputs.platforms }}" > notes.md
           for attempt in 1 2 3 4 5; do
             if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
               gh release edit "$GITHUB_REF_NAME" --notes-file notes.md --repo "$GITHUB_REPOSITORY" \
@@ -253,7 +270,7 @@ jobs:
           exit 1
 
   linux:
-    name: Linux AppImage
+    name: Linux .deb 安装包
     needs: gate
     runs-on: ubuntu-latest
     permissions:
@@ -272,7 +289,7 @@ jobs:
           cache: npm
 
       # 打包失败时把真正的报错塞进注解（日志要登录才能看，注解不用），不然只能干瞪眼
-      - name: 装依赖并打包成 AppImage
+      - name: 装依赖并打包成 .deb 安装包
         run: |
           npm ci
           set +e
@@ -281,7 +298,7 @@ jobs:
           tail -30 "$RUNNER_TEMP/linux.log"
           if [ $status -ne 0 ]; then
             {
-              echo "AppImage 打包失败，退出码 $status"
+              echo ".deb 打包失败，退出码 $status"
               grep -iE "error|not found|ENOENT|failed|cannot|unsupported" "$RUNNER_TEMP/linux.log" | tail -20
               echo "---- 日志尾部 ----"
               tail -30 "$RUNNER_TEMP/linux.log"
@@ -297,16 +314,16 @@ jobs:
           FILES=$(npx asar list dist-exe/linux-unpacked/resources/app.asar | grep -i '\.pez' || true)
           echo "$FILES"
           ONELINE=$(echo "$FILES" | tr '\n' ' ')
-          echo "::notice::AppImage 里的谱面：$ONELINE"
+          echo "::notice::.deb 里的谱面：$ONELINE"
           if [ -z "$FILES" ]; then
-            echo "::error::AppImage 里没有默认谱面（多呀2.0）"
+            echo "::error::.deb 里没有默认谱面（多呀2.0）"
             exit 1
           fi
           if echo "$FILES" | grep -v '多呀2.0' | grep -q '\.pez'; then
-            echo "::error::AppImage 里混进了非默认谱面"
+            echo "::error::.deb 里混进了非默认谱面"
             exit 1
           fi
-      # AppImage 在 CI 上没法双击验证，但可以用无头 X 跑一次自检：能打出 SMOKE 就说明打得开
+      # .deb 在 CI 上没法双击验证，但可以用无头 X 跑一次自检：能打出 SMOKE 就说明打得开
       - name: 无头环境跑一次自检
         continue-on-error: true
         run: |
@@ -318,8 +335,8 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: hyw-linux-appimage
-          path: dist-exe/*.AppImage
+          name: hyw-linux-deb
+          path: dist-exe/*.deb
 
       - name: 发 Release（只在推 tag 时跑）
         if: github.ref_type == 'tag'
@@ -327,12 +344,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           HYW_PUBLIC_URL: ${{ secrets.HYW_WEB_URL }}
         run: |
-          APPIMAGE=$(find dist-exe -maxdepth 1 -name '*.AppImage' | head -1)
-          ASSET="hyw-${GITHUB_REF_NAME}-linux.AppImage"
-          cp "$APPIMAGE" "$ASSET"
+          DEB=$(find dist-exe -maxdepth 1 -name '*.deb' | head -1)
+          ASSET="hyw-${GITHUB_REF_NAME}-linux.deb"
+          cp "$DEB" "$ASSET"
           node tools/release-notes.mjs --tag "$GITHUB_REF_NAME" \
             --signed="${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}" \
-            --platforms="${{ needs.gate.outputs.desktop_only == 'true' && 'win,linux' || 'win,linux,apk,ipa' }}" > notes-linux.md
+            --platforms="${{ needs.gate.outputs.platforms }}" > notes-linux.md
           for attempt in 1 2 3 4 5; do
             if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
               gh release edit "$GITHUB_REF_NAME" --notes-file notes-linux.md --repo "$GITHUB_REPOSITORY" \
@@ -345,13 +362,13 @@ jobs:
             echo "第 $attempt 次没成功（可能另一个 job 正在建同一个 Release），等 15 秒重试"
             sleep 15
           done
-          echo "::error::五次都没能把 AppImage 挂进 Release"
+          echo "::error::五次都没能把 .deb 挂进 Release"
           exit 1
 
   ios:
     name: iOS 未签名 IPA
     needs: gate
-    if: needs.gate.outputs.desktop_only != 'true'
+    if: contains(needs.gate.outputs.platforms, 'ipa')
     runs-on: macos-latest
     # 打 tag 时把 ipa 也挂进 Releases（和 APK 共用同一个 Release，谁先跑完谁创建）
     permissions:
@@ -432,7 +449,8 @@ jobs:
           cp hyw-unsigned.ipa "$ASSET"
           # 脚本要写全路径：这一步 cd 到了 $RUNNER_TEMP，那儿不是仓库
           node "$GITHUB_WORKSPACE/tools/release-notes.mjs" --tag "$GITHUB_REF_NAME" \
-            --signed="${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}" > notes-ios.md
+            --signed="${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}" \
+            --platforms="${{ needs.gate.outputs.platforms }}" > notes-ios.md
           for attempt in 1 2 3 4 5; do
             # 注意要显式 --repo：这个 step 在 $RUNNER_TEMP 里跑，那儿不是 git 仓库，
             # gh 自己推断不出仓库名

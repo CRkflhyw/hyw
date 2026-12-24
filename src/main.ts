@@ -24,6 +24,7 @@ import { chartLibrary } from './ui/chartLibrary';
 import { apiBase, defaultServerUrl, saveSettings, settings } from './ui/settings';
 import { chartStorageHint, listSavedCharts, normalizeName, removeSavedChart, saveChart } from './ui/chartStore';
 import { desktopCharts, desktopWindow, type WindowSizeState } from './ui/desktop';
+import { platformOf } from './ui/platform';
 import './style.css';
 
 const $ = <T extends HTMLElement>(id: string): T => {
@@ -45,6 +46,34 @@ $('stage').prepend(app.canvas);
 
 const renderer = new ChartRenderer(app);
 
+/**
+ * 当前运行端：电脑安装版（desktop）/ 手机 App（mobile）/ 浏览器网页（web）。
+ * 手机 App 去掉键盘等电脑端功能；Flick 的判定方式三端不同（见 session.flickAuto）。
+ */
+const platform = platformOf();
+const mobileApp = platform === 'mobile';
+document.body.dataset.platform = platform;
+document.body.classList.toggle('platform-mobile', mobileApp);
+
+/** 窗口拖到不同缩放比例的显示器 / 系统缩放变化时，让 Pixi 的渲染分辨率跟着 DPR 走 */
+function syncRendererResolution(): void {
+  const dpr = window.devicePixelRatio || 1;
+  if (Math.abs(app.renderer.resolution - dpr) > 0.001) {
+    app.renderer.resize(window.innerWidth, window.innerHeight, dpr);
+  }
+}
+
+let dprQuery: MediaQueryList | null = null;
+function onDprChanged(): void {
+  syncRendererResolution();
+  watchDpr();
+}
+function watchDpr(): void {
+  dprQuery?.removeEventListener('change', onDprChanged);
+  dprQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+  dprQuery.addEventListener('change', onDprChanged, { once: true });
+}
+
 // 音频上下文可以在没有用户交互时创建（会处于 suspended 状态），
 // decodeAudioData 在挂起状态下也能正常工作，所以先把谱面解出来。
 const clock = new SongClock(new AudioContext());
@@ -65,6 +94,7 @@ let playMode = true;
  */
 function applyPlayMode(): void {
   playMode = !settings.demoMode;
+  session.autoPlay = !playMode;
 }
 type Screen = 'home' | 'import' | 'chart' | 'tutorial' | 'play' | 'settings' | 'account' | 'result';
 let screen: Screen = 'home';
@@ -100,9 +130,11 @@ function songEndSeconds(): number {
 
 // 输入挂到 canvas 上，点界面按钮就不会被当成音符输入
 const input = new InputTracker(app.canvas, chartSeconds);
-// 所有平台都把整个键盘的字母当点按用：一只手能盖的范围比 D F J K 大得多，
-// 而且 R 也变成普通点按键，不会再在打歌时误触重开（重来走暂停菜单）
-input.fullKeyboard = true;
+// Flick：电脑端和网页端都当 Drag 一样自动判定（网页端同时保留滑动）；
+// 手机 App 只能滑动，且不接收键盘输入（去掉电脑端功能）
+session.flickAuto = !mobileApp;
+input.keyboardEnabled = !mobileApp;
+input.fullKeyboard = !mobileApp;
 
 const infoEl = $('info');
 
@@ -400,7 +432,7 @@ async function openChartDetail(entry: LibraryEntry): Promise<void> {
 
   $('chart-detail-status').textContent = pendingAudio
     ? settings.demoMode
-      ? '现在开着演示模式：开始之后只播放、不判定。'
+      ? '现在开着演示模式（Auto Play）：开始之后自动演奏并出结算，但不计入成绩。'
       : ''
     : '这个谱面包里没有音频，无法播放。';
   $<HTMLButtonElement>('chart-start').disabled = !pendingAudio;
@@ -579,36 +611,49 @@ function updatePlayLabels(): void {
 function renderGameHud(force = false): void {
   const hud = $('hud');
   const comboEl = $('combo');
+  const autoEl = $('combo-auto');
   const judgeEl = $('judge-text');
-  const visible = chart !== null && playMode && screen === 'play' && clock.isPlaying === true;
-  if (!visible) {
+  const inPlay = chart !== null && screen === 'play' && clock.isPlaying === true;
+  if (!inPlay) {
     hud.hidden = true;
     comboEl.hidden = true;
     judgeEl.hidden = true;
     return;
   }
-  hud.hidden = false;
 
   const s = session.stats;
-  if (force || s.score !== lastHudPaint.score) {
-    $('score').textContent = String(s.score).padStart(7, '0');
-    lastHudPaint.score = s.score;
-  }
-  if (force || s.rank !== lastHudPaint.rank) {
-    $('rank').textContent = s.rank;
-    lastHudPaint.rank = s.rank;
-  }
-  const acc = `${(s.accuracy * 100).toFixed(2)}%`;
-  if (force || acc !== lastHudPaint.acc) {
-    $('acc').textContent = acc;
-    lastHudPaint.acc = acc;
+  const auto = !playMode;
+  comboEl.dataset.auto = auto ? '1' : '0';
+  autoEl.hidden = !auto;
+
+  if (auto) {
+    // 演示模式（Auto Play）：不显示分数 HUD，但保留连击和判定文字
+    hud.hidden = true;
+  } else {
+    hud.hidden = false;
+    if (force || s.score !== lastHudPaint.score) {
+      $('score').textContent = String(s.score).padStart(7, '0');
+      lastHudPaint.score = s.score;
+    }
+    if (force || s.rank !== lastHudPaint.rank) {
+      $('rank').textContent = s.rank;
+      lastHudPaint.rank = s.rank;
+    }
+    const acc = `${(s.accuracy * 100).toFixed(2)}%`;
+    if (force || acc !== lastHudPaint.acc) {
+      $('acc').textContent = acc;
+      lastHudPaint.acc = acc;
+    }
   }
 
-  const combo = s.combo >= 2 ? s.combo : 0;
+  const comboLabel = $('combo-label');
+  if (comboLabel.textContent !== '连击') comboLabel.textContent = '连击';
+
+  const combo = auto ? s.combo : s.combo >= 2 ? s.combo : 0;
   if (force || combo !== lastHudPaint.combo) {
-    comboEl.hidden = combo === 0;
+    comboEl.hidden = auto ? false : combo === 0;
+    if (combo > 0 || auto) $('combo-num').textContent = String(combo);
     if (combo > 0) {
-      $('combo-num').textContent = String(combo);
       comboEl.dataset.bump = '1';
       window.setTimeout(() => {
         comboEl.dataset.bump = '0';
@@ -617,10 +662,16 @@ function renderGameHud(force = false): void {
     lastHudPaint.combo = combo;
     comboChangedAt = performance.now();
   }
-  const idle = combo === 0 || performance.now() - comboChangedAt > COMBO_IDLE_MS;
+  if (auto) {
+    comboEl.hidden = false;
+    const text = String(combo);
+    if ($('combo-num').textContent !== text) $('combo-num').textContent = text;
+  }
+  const idle = auto ? false : combo === 0 || performance.now() - comboChangedAt > COMBO_IDLE_MS;
   const idleValue = idle ? '1' : '0';
   if (comboEl.dataset.idle !== idleValue) comboEl.dataset.idle = idleValue;
 
+  // 判定文字：游玩和 Auto Play 都显示（Auto Play 每次命中都会闪 Perfect）
   const age = chartSeconds() - session.lastGradeAt;
   const label =
     session.lastGrade !== null && age >= 0 && age < 0.45 ? GRADE_LABEL[session.lastGrade] : '';
@@ -637,7 +688,6 @@ function renderGameHud(force = false): void {
 function syncPauseUi(): void {
   const playing = clock.isPlaying;
   $('pause-btn').hidden = chart === null || screen !== 'play' || !playing;
-  $('watch-badge').hidden = !(chart !== null && screen === 'play' && !playMode);
   // 暂停浮层就是「继续」的入口，只要停在游玩画面上就该在（结算页除外）
   const showOverlay = chart !== null && screen === 'play' && paused && !resultShown;
   $('pause-overlay').hidden = !showOverlay;
@@ -691,6 +741,7 @@ function finishSong(): void {
   syncPauseUi();
 
   const s = session.stats;
+  const autoPlay = !playMode || session.usedAutoPlay;
   const record: ScoreRecord = {
     chartId: chartIdOf(chart),
     name: chart.meta.name,
@@ -709,7 +760,13 @@ function finishSong(): void {
     source: chartName.replace(/\.pez$/i, ''),
   };
   const prev = bestRecord(record.chartId);
-  const { best, isBest } = saveRecord(record);
+  let best = prev;
+  let isBest = false;
+  if (!autoPlay) {
+    const saved = saveRecord(record);
+    best = saved.best;
+    isBest = saved.isBest;
+  }
 
   $('result-name').textContent = record.name;
   $('result-meta').textContent = `${record.level} · ${record.charter} · ${record.total} 音符`;
@@ -721,13 +778,22 @@ function finishSong(): void {
   $('result-perfect').textContent = String(record.perfect);
   $('result-good').textContent = String(record.good);
   $('result-miss').textContent = String(record.miss);
-  $('result-best').textContent = prev && !isBest ? `${best.score} · ${best.rank}` : isBest ? '这一局' : '—';
-  $('result-badge').hidden = !isBest;
-  $('result-sync').textContent = '';
+  $('result-best').textContent = autoPlay
+    ? '不计入'
+    : prev && !isBest
+      ? `${best?.score ?? ''} · ${best?.rank ?? ''}`
+      : isBest
+        ? '这一局'
+        : '—';
+  $('result-badge').textContent = autoPlay ? 'Auto Play' : '新纪录';
+  $('result-badge').hidden = autoPlay ? false : !isBest;
+  $('result-sync').textContent = autoPlay
+    ? 'Auto Play 演示不计入成绩，不会保存到本机或上传。'
+    : '';
 
   renderChartList();
   showScreen('result');
-  void uploadResult(record);
+  if (!autoPlay) void uploadResult(record);
 }
 
 async function uploadResult(record: ScoreRecord): Promise<void> {
@@ -852,7 +918,9 @@ $<HTMLInputElement>('demo-mode').addEventListener('change', (event) => {
   renderGameHud(true);
   syncPauseUi();
   setStatus(
-    settings.demoMode ? '演示模式：进谱面只播放，不判定、不结算' : '游玩模式：有判定和结算',
+    settings.demoMode
+      ? 'Auto Play 演示模式：自动演奏并出结算，不计入成绩'
+      : '游玩模式：有判定和结算',
     'info',
     2600,
   );
@@ -879,7 +947,7 @@ $('screen-settings').addEventListener('pointerdown', (event) => {
 });
 // 校准中按空格也算一下，桌面上不用老挪鼠标
 window.addEventListener('keydown', (event) => {
-  if (isEditableEvent(event)) return;
+  if (mobileApp || isEditableEvent(event)) return;
   if (screen === 'settings' && event.code === 'Space' && calibration.phase === 'running') {
     event.preventDefault();
     calibration.tap();
@@ -943,10 +1011,18 @@ async function initWindowSizeSettings(): Promise<void> {
     lastWindowSize = state;
     note.textContent = state.fullScreen
       ? '现在是全屏（F11 也能切）'
-      : `现在是 ${state.width} × ${state.height}`;
+      : state.maximized
+        ? `现在是最大化（${state.width} × ${state.height}）`
+        : `现在是 ${state.width} × ${state.height}`;
     for (const button of row.querySelectorAll<HTMLButtonElement>('button[data-size]')) {
       const [w, h] = (button.dataset.size ?? '').split('x').map(Number);
-      button.classList.toggle('active', !state.fullScreen && w === state.width && h === state.height);
+      button.classList.toggle(
+        'active',
+        !state.fullScreen &&
+          !state.maximized &&
+          Math.abs(w - state.width) <= 1 &&
+          Math.abs(h - state.height) <= 1,
+      );
     }
     if (fullButton) fullButton.textContent = state.fullScreen ? '退出全屏' : '全屏（F11）';
   };
@@ -1415,12 +1491,18 @@ $('file').addEventListener('change', (event) => {
 function fillTutorial(): void {
   $('tut-grace').textContent = String(JUDGMENT.holdGrace);
   $('tut-tail').textContent = String(JUDGMENT.holdTail);
+  const flickRule =
+    platform === 'mobile'
+      ? 'Flick 到判定线时需要朝任意方向划一下才会命中（点一下不算）。'
+      : platform === 'desktop'
+        ? 'Flick 和 Drag 一样：到判定线时按住鼠标左键、触屏或任意字母键就自动 Perfect，不需要划。'
+        : 'Flick 可以朝任意方向划一下，也可以像 Drag 一样到判定线时按住（手指 / 鼠标 / 键盘均可）自动 Perfect。';
   $('tut-judge').textContent =
     `Tap / Flick / Hold 头部的时机误差在 ±${JUDGMENT.perfect} 秒内是 Perfect，±${JUDGMENT.good} 秒内是 Good，再晚就算 Miss。` +
     `Hold 要在头部按下，按到尾巴附近：末尾 ${JUDGMENT.holdTail} 秒内提前松手也算通过，` +
     `中途松手有 ${JUDGMENT.holdGrace} 秒宽限，超过就断成 Miss。` +
     'Drag 到判定线时只要有手指 / 按键按着就自动 Perfect（不会提前判掉）；' +
-    'Flick 需要划一下，电脑端用键盘时和 Drag 一样，到达判定线时按住任意字母键即可自动 Perfect，不需要卡点。';
+    flickRule;
   $('tut-score').textContent =
     '得分 = 90 万 × 准确率 + 10 万 × 最大连击占比，满分 1000000。' +
     `准确率里 Perfect 算 100%、Good 算 ${GOOD_ACCURACY_PERCENT}%、Miss 算 0；` +
@@ -1437,17 +1519,38 @@ function fillTutorial(): void {
 }
 
 /**
- * 整键盘模式下所有版本都开着 A–Z 点按，教程和首页的说明得跟着变 ——
- * 否则用户按到 D F J K 之外的字母发现也能打，反而以为哪里不对。
+ * 按平台调整教程 / 首页说明：
+ * - 手机 App 去掉键盘等电脑端功能与文案，只留触屏说明
+ * - 电脑端 / 网页端保留键盘提示，Flick 规则按平台写清楚
  */
 function applyPlatformHints(): void {
+  if (mobileApp) {
+    // 手机 App 没有拖放和键盘，首页 / 导入页文案只留触屏操作
+    $('import-note').textContent = '选择 .pez 文件，会存进谱面库';
+    $('drop-title').innerHTML = '选择 <code>.pez</code> 文件';
+    return;
+  }
+
   $('foot-keys').textContent = input.fullKeyboard
     ? 'A–Z 全是点按键 · R 不会暂停'
     : 'D F J K 也可以当点按用';
+
+  if (platform === 'desktop') {
+    $('tut-flick-desc').textContent =
+      '粉色带白尖角。和 Drag 一样：到判定线时按住鼠标左键、触屏或任意字母键就自动 Perfect，不需要划。';
+    $('tut-pointer-row').innerHTML =
+      '<td>鼠标左键 / 触屏</td><td>点画面任意位置 = Tap；按住不放 = Hold；到判定线时按住即可打 Flick（和 Drag 一样）。鼠标右键不会触发判定。</td>';
+  } else {
+    $('tut-flick-desc').textContent =
+      '粉色带白尖角。可以朝任意方向划一下，也可以像 Drag 一样到判定线时按住自动 Perfect（两种都行）。';
+    $('tut-pointer-row').innerHTML =
+      '<td>鼠标左键 / 触屏</td><td>点画面任意位置 = Tap；按住不放 = Hold；按住后拖动超过一小段 = Flick（网页版也可以像 Drag 一样按住等判定线）。鼠标右键不会触发判定。</td>';
+  }
+
   if (!input.fullKeyboard) return;
   $('tut-key-row').innerHTML =
     '<td><kbd>A</kbd>–<kbd>Z</kbd></td><td>整个键盘的字母都是点按键（一只手能盖的范围比 D F J K 大得多）；' +
-    '键盘模式下 Flick 和 Drag 一样，到判定线时按住任意键就自动 Perfect，不需要卡点</td>';
+    'Flick 和 Drag 一样，到判定线时按住任意键就自动 Perfect，不需要卡点</td>';
   $('tut-restart-row').innerHTML =
     '<td><kbd>R</kbd></td><td>只是普通点按键：不会暂停，也不会从头重来；重来请走暂停菜单</td>';
 }
@@ -1473,7 +1576,7 @@ document.body.addEventListener('drop', (event) => {
 });
 
 window.addEventListener('keydown', (event) => {
-  if (isEditableEvent(event)) return;
+  if (mobileApp || isEditableEvent(event)) return;
   if (event.code === 'Space' && screen !== 'settings') {
     event.preventDefault();
     if (screen === 'play') {
@@ -1511,17 +1614,23 @@ app.ticker.add(() => {
   const seconds = chartSeconds();
 
   // 输入要在本帧推进之前处理，而且用的是事件发生时的时刻
-  if (playMode && clock.isPlaying) {
-    for (const event of input.poll()) session.handleInput(event);
-    session.update(seconds, input.pointersDown, input.keysDown);
+  if (clock.isPlaying) {
+    if (playMode) {
+      for (const event of input.poll()) session.handleInput(event);
+      session.update(seconds, input.pointersDown, input.keysDown);
+    } else {
+      // 演示模式（Auto Play）：忽略输入，由 session.update 自动把音符判成 Perfect
+      input.poll();
+      session.update(seconds, 0, 0);
+    }
   } else {
     input.poll();
   }
 
-  renderer.render(chart, seconds, playMode ? session : undefined);
+  renderer.render(chart, seconds, session);
 
-  // 一首歌放完了就出结算（观赏模式不出）；按谱面结束算，不等音频尾奏
-  if (playMode && clock.isPlaying && !resultShown) {
+  // 一首歌放完了就出结算（演示模式也出，但不计入成绩）；按谱面结束算，不等音频尾奏
+  if (clock.isPlaying && !resultShown) {
     const end = songEndSeconds();
     if (end > 0 && clock.seconds >= end) finishSong();
   }
@@ -1592,7 +1701,7 @@ declare global {
 window.hyw = {
   renderAt(seconds: number): Record<string, unknown> | null {
     if (!chart) return null;
-    renderer.render(chart, seconds - chart.meta.offset, playMode ? session : undefined);
+    renderer.render(chart, seconds - chart.meta.offset, session);
     // ticker 停摆时 Pixi 不会自己出帧，这里显式渲染一次
     app.render();
     return { ...renderer.lastFrame };
@@ -1608,6 +1717,7 @@ window.hyw = {
       audioSeconds: Number(clock.duration.toFixed(3)),
       playing: clock.isPlaying,
       mode: playMode ? 'play' : 'watch',
+      autoPlay: !playMode,
       screen,
       seconds: Number(chartSeconds().toFixed(3)),
       offsetMs: Math.round(settings.offset * 1000),
@@ -1642,6 +1752,7 @@ window.hyw = {
   },
   setMode(mode: 'play' | 'watch'): void {
     playMode = mode === 'play';
+    session.autoPlay = !playMode;
     restartSession();
     updateChartInfo();
     renderGameHud(true);
@@ -1687,7 +1798,7 @@ window.hyw = {
     renderer.showAllNotes = on;
     if (chart) {
       // 立刻按当前时刻重画一帧，暂停中也能看到效果
-      renderer.render(chart, chartSeconds(), playMode ? session : undefined);
+      renderer.render(chart, chartSeconds(), session);
       app.render();
     }
     return renderer.showAllNotes;
@@ -1738,6 +1849,7 @@ $('rotate-dismiss').addEventListener('click', () => {
 });
 
 window.addEventListener('resize', () => {
+  syncRendererResolution();
   updateLayout();
   // 留白宽度变了可能要在紧凑/完整两种信息版式之间切换
   updateChartInfo();
@@ -1751,6 +1863,7 @@ void refreshLibrary();
 updateLayout();
 fillTutorial();
 applyPlatformHints();
+watchDpr();
 setAccountMode('login');
 void initWindowSizeSettings();
 updateOrientationHint();

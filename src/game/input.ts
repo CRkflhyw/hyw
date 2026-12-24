@@ -6,6 +6,8 @@ import { JUDGMENT } from './judgment';
  * Phigros 是纯点按游戏：**没有位置判定**，手指点在哪里都算，
  * 所以这里只关心两件事：什么时候按下、以及按下之后有没有滑动。
  * 坐标只在打开 `JUDGMENT.checkPosition` 时才会用到。
+ *
+ * 滑动不限方向：从按下点往任意方向移动超过 `JUDGMENT.flickDistance` 就算一次 flick。
  */
 
 export interface TapInput {
@@ -52,6 +54,12 @@ export class InputTracker {
    * 「从头重来」—— 那一整套字母都在点按时，误触一下就把整首重开太伤了，重来走暂停菜单。
    */
   fullKeyboard = true;
+
+  /**
+   * 是否接收键盘输入。手机 App 没有键盘操作（Flick 只能滑动），
+   * 关掉后 keydown / keyup 全部忽略，避免外接键盘或系统按键干扰。
+   */
+  keyboardEnabled = true;
 
   /** 累计收到的输入事件数。用于调试和自动化验证「事件真的接上了」。 */
   received = 0;
@@ -170,6 +178,7 @@ export class InputTracker {
   }
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
+    if (!this.keyboardEnabled) return;
     if (event.repeat || isEditableTarget(event.target) || !this.isTapKey(event.code)) return;
     if (this.keys.has(event.code)) return;
     this.keys.add(event.code);
@@ -185,6 +194,7 @@ export class InputTracker {
   };
 
   private readonly onKeyUp = (event: KeyboardEvent): void => {
+    if (!this.keyboardEnabled) return;
     this.keys.delete(event.code);
   };
 }

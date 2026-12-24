@@ -73,8 +73,8 @@ const wanted = String(args.get('platforms') ?? 'win,linux,apk,ipa')
 const rows = {
   win: `| Windows | \`hyw-${tag}-win-setup.exe\` | 安装程序：双击安装，可以自己选装到哪个文件夹；装完从桌面 / 开始菜单打开（约 120 MB） |`,
   linux:
-    `| Linux | \`hyw-${tag}-linux.AppImage\` | 免安装：\`chmod +x\` 之后直接运行（要 FUSE；` +
-    '没有的话用 `--appimage-extract` 解压出 `squashfs-root/`，跑里面的 `AppRun`） |',
+    `| Linux | \`hyw-${tag}-linux.deb\` | Debian / Ubuntu 安装包：\`sudo apt install ./hyw-${tag}-linux.deb\`` +
+    '（或者文件管理器里双击用软件中心安装） |',
   apk: `| Android | \`hyw-${tag}.apk\` | 手机打开「允许安装未知来源」直接装；${apkSigning} |`,
   ipa:
     `| iPhone | \`hyw-${tag}-unsigned.ipa\` | **未签名**，用 Sideloadly / AltStore 配自己的 Apple ID 重签后安装` +
