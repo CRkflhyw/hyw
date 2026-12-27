@@ -3,7 +3,7 @@
 # 两种用法：
 #   1. 直接开 HTTP：访问 http://服务器IP:8090/ （网页和 API 同源，最简单）
 #   2. 有域名 + 80/443：`docker compose --profile https up -d`，用 Caddy 自动申请证书，
-#      访问 https://你的域名/。记得把 .env 里的 HYW_DOMAIN 填上。
+#      默认域名 crkflry.me，访问 https://crkflry.me/（可用 .env 里的 HYW_DOMAIN 覆盖）。
 services:
   hyw:
     build: .
@@ -13,18 +13,11 @@ services:
       - "8090:8090"
     volumes:
       - hyw-data:/data
-      # 配了发信再打开（模板见 server/mail.example.json）：
-      # - ./server/mail.json:/app/server/mail.json:ro
+    # server/mail.json（如果本机有）会随 Dockerfile 一起复制进镜像并自动读取；
+    # QQ 邮箱只需要 user + pass，host / port / secure / from 已内置。
     environment:
       HYW_DB: /data/data.db
       HYW_STATIC_DIR: /app/dist
-      # 也可以不用 mail.json，直接写环境变量：
-      # HYW_SMTP_HOST: smtp.qq.com
-      # HYW_SMTP_PORT: "465"
-      # HYW_SMTP_SECURE: "true"
-      # HYW_SMTP_USER: your@qq.com
-      # HYW_SMTP_PASS: 授权码
-      # HYW_SMTP_FROM: your@qq.com
 
   caddy:
     image: caddy:2-alpine
@@ -34,8 +27,7 @@ services:
       - "80:80"
       - "443:443"
     environment:
-      # 用 --profile https 时必须设置；只用 HTTP 时可以留空
-      HYW_DOMAIN: ${HYW_DOMAIN:-}
+      HYW_DOMAIN: ${HYW_DOMAIN:-crkflry.me}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data

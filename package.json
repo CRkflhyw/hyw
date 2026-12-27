@@ -1,7 +1,7 @@
 {
   "name": "hyw",
   "private": true,
-  "version": "3.1.5",
+  "version": "3.1.6",
   "type": "module",
   "license": "MIT",
   "scripts": {
@@ -18,13 +18,12 @@
     "exe": "node tools/build-exe.mjs",
     "exe:fast": "electron-builder --win nsis",
     "server": "node server/index.mjs",
-    "public": "node server/public.mjs",
     "check:server": "node tools/server-check.mjs",
     "check:mail": "node tools/mail-check.mjs",
     "check:clock": "rolldown tools/clock-check.ts -o .tmp/clock-check.mjs --format esm --platform node && node .tmp/clock-check.mjs",
-    "check:gateway": "node tools/gateway-check.mjs",
     "check:mobile": "node tools/mobile-patch-check.mjs",
-    "linux": "node tools/build-exe.mjs --linux"
+    "linux": "node tools/build-exe.mjs --linux",
+    "check:update": "node tools/update-logic-check.mjs"
   },
   "dependencies": {
     "fflate": "^0.8.3",
@@ -95,9 +94,7 @@
           "!data.json.broken-*",
           "!data.db",
           "!data.db-*",
-          "!mail.json",
-          "!public.log",
-          "!run-public.cmd"
+          "!mail.json"
         ]
       }
     ]

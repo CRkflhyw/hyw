@@ -15,6 +15,15 @@ contextBridge.exposeInMainWorld('hywDesktop', {
   onWindowChange: (callback) => {
     ipcRenderer.on('hyw:window-changed', (_event, size) => callback(size));
   },
+  /** 自动更新：查询 GitHub Releases、下载安装包、立即安装 */
+  updates: {
+    state: () => ipcRenderer.invoke('hyw:update-state'),
+    check: () => ipcRenderer.invoke('hyw:update-check'),
+    install: () => ipcRenderer.invoke('hyw:update-install'),
+    onState: (callback) => {
+      ipcRenderer.on('hyw:update-state-changed', (_event, state) => callback(state));
+    },
+  },
   /** 导入的谱面存在 userData 的 charts 目录里（真的文件，在文件管理器里能看到） */
   charts: {
     list: () => ipcRenderer.invoke('hyw:charts-list'),

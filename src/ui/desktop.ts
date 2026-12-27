@@ -33,6 +33,36 @@ export interface DesktopChartsBridge {
   reveal(): Promise<string>;
 }
 
+export interface UpdateState {
+  /** 当前应用版本（不含 v 前缀），例如 3.1.6 */
+  current: string;
+  /** 最新 Release 的标签，例如 v3.1.7 */
+  latest: string | null;
+  hasUpdate: boolean;
+  status: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'up-to-date' | 'error';
+  /** 下载进度 0~100；不知道总大小时为 null */
+  progress: number | null;
+  error: string | null;
+  assetName: string | null;
+  assetUrl: string | null;
+  downloaded: string | null;
+  releaseUrl: string;
+  platform: string;
+  canInstall: boolean;
+}
+
+export interface UpdateInstallResult {
+  ok: boolean;
+  error?: string;
+}
+
+export interface DesktopUpdatesBridge {
+  state(): Promise<UpdateState>;
+  check(): Promise<UpdateState>;
+  install(): Promise<UpdateInstallResult>;
+  onState(callback: (state: UpdateState) => void): void;
+}
+
 export interface DesktopBridge {
   windowSize(): Promise<WindowSizeState>;
   setWindowSize(width: number, height: number): Promise<WindowSizeState>;
@@ -40,6 +70,8 @@ export interface DesktopBridge {
   onWindowChange(callback: (state: WindowSizeState) => void): void;
   /** 导入的谱面存进 userData/charts；网页版没有这个桥，改存浏览器里（见 ui/chartStore.ts） */
   charts?: DesktopChartsBridge;
+  /** 自动更新（桌面版才有；网页 / 手机版没有这个桥） */
+  updates?: DesktopUpdatesBridge;
 }
 
 declare global {

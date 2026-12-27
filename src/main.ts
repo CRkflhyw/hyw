@@ -23,7 +23,13 @@ import { ChartRenderer } from './render/renderer';
 import { chartLibrary } from './ui/chartLibrary';
 import { apiBase, defaultServerUrl, saveSettings, settings } from './ui/settings';
 import { chartStorageHint, listSavedCharts, normalizeName, removeSavedChart, saveChart } from './ui/chartStore';
-import { desktopCharts, desktopWindow, type WindowSizeState } from './ui/desktop';
+import {
+  desktopCharts,
+  desktopWindow,
+  type DesktopUpdatesBridge,
+  type UpdateState,
+  type WindowSizeState,
+} from './ui/desktop';
 import { platformOf } from './ui/platform';
 import './style.css';
 
@@ -1054,6 +1060,129 @@ async function initWindowSizeSettings(): Promise<void> {
   paint(state);
 }
 
+// —————————————— 自动更新 ——————————————
+
+/** 桌面版自动更新桥（网页版 / 手机版没有） */
+let updaterBridge: DesktopUpdatesBridge | null = null;
+let updateViewState: UpdateState | null = null;
+
+function paintUpdateUi(state: UpdateState): void {
+  updateViewState = state;
+  const block = $('setting-update');
+  const banner = $<HTMLButtonElement>('update-banner');
+  if (!updaterBridge) {
+    block.hidden = true;
+    banner.hidden = true;
+    return;
+  }
+  block.hidden = false;
+
+  const version = `v${state.current.replace(/^v/i, '')}`;
+  const latest = state.latest ? state.latest.replace(/^v/i, 'v') : '';
+  const statusEl = $('update-status');
+  const checkBtn = $<HTMLButtonElement>('update-check');
+  const installBtn = $<HTMLButtonElement>('update-install');
+
+  let text = '';
+  let bannerText = '';
+  let busy = false;
+  let showInstall = false;
+  let installLabel = '立即更新';
+
+  switch (state.status) {
+    case 'idle':
+      text = `当前版本 ${version}`;
+      break;
+    case 'checking':
+      text = `当前版本 ${version} · 正在检查更新…`;
+      busy = true;
+      break;
+    case 'up-to-date':
+      text = `当前已是最新版本 ${version}`;
+      break;
+    case 'available':
+      text = latest ? `发现新版本 ${latest}，正在准备下载…` : '发现新版本，正在准备下载…';
+      bannerText = latest ? `发现新版本 ${latest}` : '发现新版本';
+      busy = true;
+      break;
+    case 'downloading': {
+      const pct = state.progress !== null ? ` ${state.progress}%` : '';
+      text = `当前版本 ${version} · 正在下载 ${latest}${pct}`;
+      bannerText = `正在下载 ${latest}${pct}…`;
+      busy = true;
+      break;
+    }
+    case 'ready':
+      text = `新版本 ${latest} 已下载，${state.platform === 'linux' ? '点「打开安装包」完成安装' : '点「立即更新」后会自动重启安装'}`;
+      bannerText = `新版本 ${latest} 已就绪 · ${state.platform === 'linux' ? '打开安装包' : '立即更新'}`;
+      showInstall = true;
+      installLabel = state.platform === 'linux' ? '打开安装包' : '立即更新';
+      break;
+    case 'error':
+      text = `更新失败：${state.error ?? '未知错误'}`;
+      break;
+  }
+
+  statusEl.textContent = text;
+  checkBtn.disabled = busy;
+  checkBtn.hidden = state.status === 'downloading' || state.status === 'available';
+  installBtn.hidden = !showInstall;
+  installBtn.disabled = !state.canInstall;
+  installBtn.textContent = installLabel;
+
+  if (state.status === 'ready' || state.status === 'downloading' || state.status === 'available') {
+    banner.hidden = false;
+    banner.dataset.status = state.status;
+    banner.disabled = state.status !== 'ready';
+    banner.textContent = bannerText;
+  } else {
+    banner.hidden = true;
+  }
+}
+
+async function initUpdater(): Promise<void> {
+  const bridge = desktopWindow()?.updates;
+  if (!bridge) {
+    $('setting-update').hidden = true;
+    $('update-banner').hidden = true;
+    return;
+  }
+  updaterBridge = bridge;
+  $('setting-update').hidden = false;
+
+  const checkBtn = $<HTMLButtonElement>('update-check');
+  const installBtn = $<HTMLButtonElement>('update-install');
+  const banner = $<HTMLButtonElement>('update-banner');
+
+  const doCheck = async (): Promise<void> => {
+    try {
+      paintUpdateUi(await bridge.check());
+    } catch (err) {
+      setStatus(`检查更新失败：${err instanceof Error ? err.message : String(err)}`, 'error', 4000);
+    }
+  };
+  const doInstall = async (): Promise<void> => {
+    try {
+      const result = await bridge.install();
+      if (!result.ok && result.error) setStatus(result.error, 'error', 5000);
+    } catch (err) {
+      setStatus(`更新失败：${err instanceof Error ? err.message : String(err)}`, 'error', 5000);
+    }
+  };
+
+  checkBtn.addEventListener('click', () => void doCheck());
+  installBtn.addEventListener('click', () => void doInstall());
+  banner.addEventListener('click', () => {
+    if (updateViewState?.status === 'ready') void doInstall();
+  });
+  bridge.onState((state) => paintUpdateUi(state));
+  try {
+    paintUpdateUi(await bridge.state());
+  } catch {
+    // 更新桥出错不影响正常游玩
+  }
+}
+
 // —————————————— 账号 ——————————————
 
 let accountMode: 'login' | 'register' = 'login';
@@ -1502,7 +1631,10 @@ function fillTutorial(): void {
     `Hold 要在头部按下，按到尾巴附近：末尾 ${JUDGMENT.holdTail} 秒内提前松手也算通过，` +
     `中途松手有 ${JUDGMENT.holdGrace} 秒宽限，超过就断成 Miss。` +
     'Drag 到判定线时只要有手指 / 按键按着就自动 Perfect（不会提前判掉）；' +
-    flickRule;
+    flickRule +
+    (platform === 'mobile'
+      ? ''
+      : ' 键盘上同刻出现 3 个及以上 Tap / Hold 时，按一个键会把整组一起判掉（键盘和弦辅助）。');
   $('tut-score').textContent =
     '得分 = 90 万 × 准确率 + 10 万 × 最大连击占比，满分 1000000。' +
     `准确率里 Perfect 算 100%、Good 算 ${GOOD_ACCURACY_PERCENT}%、Miss 算 0；` +
@@ -1866,6 +1998,7 @@ applyPlatformHints();
 watchDpr();
 setAccountMode('login');
 void initWindowSizeSettings();
+void initUpdater();
 updateOrientationHint();
 showScreen('home');
 // ticker 在菜单画面不需要跑，进游玩画面时再启

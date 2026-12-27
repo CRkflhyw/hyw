@@ -8,6 +8,4 @@ charts
 server/data.json
 server/data.db
 server/data.db-*
-server/mail.json
-server/public.log
 server/*.log

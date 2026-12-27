@@ -32,14 +32,14 @@ import { openStore } from './store.mjs';
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 /** 客户端版本，/api/health 报出去，方便手机端确认连的是不是同一台服务器 */
-const VERSION = '3.1.5';
+const VERSION = '3.1.6';
 /** 登录有效期 */
 const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 /** 请求体上限：成绩对象只有几百字节，64KB 已经很宽松 */
 const MAX_BODY = 64 * 1024;
 /** 登录限速：同一个 IP + 同一个用户名，十分钟内最多试这么多次（防撞库） */
 const LOGIN_MAX = 30;
-/** 注册限速：同一个 IP 十分钟内最多这么多次。官方服务躲在隧道后面时所有玩家共用一个 IP，给足余量 */
+/** 注册限速：同一个 IP 十分钟内最多这么多次。服务挂在 HTTPS 反向代理后面时所有玩家共用一个代理 IP，给足余量 */
 const REGISTER_MAX = 60;
 const RATE_WINDOW_MS = 10 * 60 * 1000;
 
@@ -117,7 +117,7 @@ export function startScoreServer(options = {}) {
     log,
   });
   if (!mailer.configured) {
-    log('邮件验证码未配置：复制 server/mail.example.json 为 server/mail.json 并填 SMTP 授权码（注册 / 绑定 / 删除 / 找回都需要，或设 HYW_SMTP_* 环境变量）');
+    log('邮件验证码未配置：在 server/mail.json 里填 QQ 邮箱 user 和 pass（授权码）即可自动发送；其它邮箱可用 HYW_SMTP_* 环境变量');
   }
 
   /** 密码散列：scrypt + 每条自己的盐 */
@@ -313,7 +313,7 @@ export function startScoreServer(options = {}) {
   }
 
   // 登录 / 注册的限速：内存里记每个 key 的尝试时刻。重启就清零，够用了。
-  // 官方服务躲在隧道后面时，所有请求的 IP 都是 127.0.0.1 —— 登录只按 IP 算的话，
+  // 服务挂在 HTTPS 反向代理后面时，所有请求的 IP 都是代理地址 —— 登录只按 IP 算的话，
   // 一个账号被撞就会连累全服；所以登录的 key 带上用户名，各人互不影响。
   const attempts = new Map();
 
@@ -572,7 +572,7 @@ export function startScoreServer(options = {}) {
       const rawIdentifier = typeof body.email === 'string' ? body.email : body.username;
       const identifier = typeof rawIdentifier === 'string' ? rawIdentifier.trim() : '';
       const password = typeof body.password === 'string' ? body.password : '';
-      // 按「IP + 登录名」限：隧道后面所有玩家共用一个 IP，不分账号会互相挤占
+      // 按「IP + 登录名」限：反向代理后面所有玩家共用一个 IP，不分账号会互相挤占
       if (rateLimited(`login|${clientIp(req)}|${identifier.toLowerCase()}`, LOGIN_MAX)) {
         sendError(res, 429, '尝试太频繁，稍后再试');
         return;

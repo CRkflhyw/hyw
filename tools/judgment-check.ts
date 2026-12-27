@@ -260,6 +260,42 @@ console.log('\n=== Auto Play（演示模式，不计成绩由主程序负责） 
   );
 }
 
+console.log('\n=== 键盘三押辅助 ===');
+{
+  const chordChart = parseChart(makeChart([tap(1), tap(1), tap(1), tap(1.05)]));
+  const s = new PlaySession();
+  s.setChart(chordChart);
+  s.handleInput({ seconds: 1.0, kind: 'down', x: 0, y: 0, keyboard: true, flickable: true });
+  check('键盘三押：一个键命中同刻 3 个 Tap', { perfect: s.stats.perfect, combo: s.stats.combo }, { perfect: 3, combo: 3 });
+  s.handleInput({ seconds: 1.01, kind: 'down', x: 0, y: 0, keyboard: true, flickable: true });
+  check('三押后同组多余按键被吞掉，不误吃后面的音符', { perfect: s.stats.perfect, judged: s.stats.judged }, { perfect: 3, judged: 3 });
+  s.handleInput({ seconds: 1.05, kind: 'down', x: 0, y: 0, keyboard: true, flickable: true });
+  check('后面的音符照常判定', s.stats.perfect, 4);
+}
+{
+  // 指针 / 触屏输入不做和弦辅助：三押仍然要按三下
+  const chordChart = parseChart(makeChart([tap(1), tap(1), tap(1)]));
+  const s = new PlaySession();
+  s.setChart(chordChart);
+  s.handleInput({ seconds: 1.0, kind: 'down', x: 0, y: 0 });
+  check('指针三押只按一下只命中 1 个', s.stats.perfect, 1);
+  s.handleInput({ seconds: 1.0, kind: 'down', x: 0, y: 0 });
+  s.handleInput({ seconds: 1.0, kind: 'down', x: 0, y: 0 });
+  check('指针三押按三下才命中 3 个', s.stats.perfect, 3);
+}
+{
+  const holdChord = parseChart(makeChart([
+    { ...tap(1), type: 2, endTime: [2, 0, 1] },
+    { ...tap(1), type: 2, endTime: [2, 0, 1] },
+    { ...tap(1), type: 2, endTime: [2, 0, 1] },
+  ]));
+  const s = new PlaySession();
+  s.setChart(holdChord);
+  s.handleInput({ seconds: 1.0, kind: 'down', x: 0, y: 0, keyboard: true, flickable: true });
+  advance(s, 1.01, 2.05, 1);
+  check('键盘三连 Hold：一个键挂起三条并一起按满', { perfect: s.stats.perfect, miss: s.stats.miss }, { perfect: 3, miss: 0 });
+}
+
 console.log('\n=== 长按 ===');
 // 下面每个用例都先 advance 到 4.3 秒把前面 4 个音符漏掉，
 // 所以断言要看**增量**，不然会把基线里的 4 个 Miss 算进来。

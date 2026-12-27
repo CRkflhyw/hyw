@@ -8,7 +8,8 @@
  *   1. 环境变量 HYW_SMTP_HOST / HYW_SMTP_PORT / HYW_SMTP_SECURE /
  *      HYW_SMTP_USER / HYW_SMTP_PASS / HYW_SMTP_FROM
  *   2. JSON 文件（默认 server/mail.json，可用 HYW_MAIL_CONFIG 指定）：
- *      { "host": "...", "port": 465, "secure": true, "user": "...", "pass": "...", "from": "..." }
+ *      { "user": "...", "pass": "..." } —— QQ / Foxmail 的 host/port/secure/from 自动套用，
+ *      其它邮箱再写 "host": "...", "port": 465, "secure": true, "from": "..."
  *   3. HYW_MAIL_DEV=1：不发信，只把验证码打到控制台，给本地测试用。
  *
  * 没配置 SMTP 时 configured=false，服务端会明确告诉用户「还没配置发信」，不会假装发成功。
@@ -241,11 +242,13 @@ export function createMailer({ env = process.env, configPath = null, log = conso
   }
 
   const file = readConfigFile(configPath);
-  const host = pick(env, file, 'HYW_SMTP_HOST', 'host');
   const user = pick(env, file, 'HYW_SMTP_USER', 'user');
   const pass = pick(env, file, 'HYW_SMTP_PASS', 'pass');
   const from = pick(env, file, 'HYW_SMTP_FROM', 'from') || user;
   const portValue = pick(env, file, 'HYW_SMTP_PORT', 'port');
+  // QQ / Foxmail 邮箱内置 SMTP 参数：配置里只写 user + pass 也能直接发信
+  const qqMailbox = /@(qq|foxmail)\.com$/i.test(user);
+  const host = pick(env, file, 'HYW_SMTP_HOST', 'host') || (qqMailbox ? 'smtp.qq.com' : '');
   const port = Number(portValue) || 465;
   const secureValue = pick(env, file, 'HYW_SMTP_SECURE', 'secure');
   const secure = secureValue === '' ? port === 465 : /^(1|true|yes|ssl)$/i.test(secureValue);

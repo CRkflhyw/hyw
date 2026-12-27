@@ -36,11 +36,16 @@ Phigros 谱面预览与游玩：导入 `.pez` 谱面包，让谱面自己跑一�
 - **Drag / Flick**：Drag（黄键）在判定线处只要有手指或按键按着就自动 Perfect，命中后会走到判定线
   再消失。Flick（红键）按平台区分：电脑端安装版和 Drag 一样，到判定线时按住鼠标 / 任意字母键自动 Perfect；
   手机 App 端必须朝任意方向滑动；网页端两种都支持（滑动或像 Drag 一样按住自动判定）。
+- **键盘和弦辅助**：键盘同时出现 3 个及以上同刻的 Tap / Hold 时，按一个键就会把同刻整组一起判定
+  （解决部分键盘同时按 3 个以上按键漏报的问题）；指针 / 触屏输入不受影响，仍要逐个按。
 - **打击特效**：按音符类型区分（点按双环星芒、拖曳小环、滑动交叉刀光、长按双环 + 持续脉冲、Miss 红叉），
   Perfect 金色、Good 浅蓝、Miss 红色。
 - **结算页**：打完一首给分数、评级、准确率、各判定数量和最大连击；游玩模式记录本机最好成绩。
 - **谱面库与详情页**：导入的 `.pez` 会保存下来并进谱面库；点一张谱面先出详情页，显示曲绘、
   曲名、难度、谱师、作曲、音符数、时长、BPM 和本机最好成绩，再点「开始」。
+- **GitHub 按钮与自动更新**：首页主菜单有「GitHub」入口；桌面安装版启动后会自动检查 GitHub Releases，
+  有新版本就在后台下载安装包，点「立即更新」安装（Windows 静默安装并退出，Linux 打开 .deb），
+  设置里也有「自动更新」区块可以手动检查。
 - **演示模式（Auto Play）**：自动演奏并在连击位置显示 Auto Play，结束后出结算画面，
   但成绩不计入本机 / 云端纪录，用来检查谱面写出来的观感。
 - 手机端锁横屏；手机 App 去掉了键盘输入等电脑端功能，只保留触屏操作；
@@ -119,10 +124,9 @@ npm run dev
 | `npm run check:server` | 账号服务自检（注册 / 登录 / 上传比较 / 跨账号隔离 / 鉴权 / CORS） |
 | `npm run check:mail` | SMTP 客户端自检（不连真服务器，用假 SMTP 断言协议流程） |
 | `npm run check:clock` | 歌曲时钟自检（偏移后暂停 / 继续 / seek 的时间位置） |
-| `npm run check:gateway` | 端口分流器自检（HTTP / Minecraft 两种流量、拆包） |
 | `npm run check:mobile` | 手机端补丁自检（横屏 + 明文 HTTP，注入与幂等） |
+| `npm run check:update` | 自动更新逻辑自检（版本比较、Release 链接解析、安装包命名） |
 | `npm run server` | 单独起账号 / 云成绩服务（默认 8090） |
-| `npm run public` | 起「成绩服务 + 端口分流器」，官方公网入口用的就是它 |
 | `npm run exe` | 打 Windows 安装程序（产物在 `dist-exe/`） |
 | `npm run linux` | 打 Linux `.deb` 安装包（只能在 Linux 上打） |
 | `npm run mobile:sync` | 构建网页 + 同步到 Capacitor 原生工程 |
@@ -142,6 +146,8 @@ npm run dev
 - Drag / Flick 规则：Drag（黄键）到判定线时只要有手指或按键按着就自动 Perfect（不会提前判掉）。
   Flick（红键）——电脑版和 Drag 一样按住自动 Perfect；手机 App 要朝任意方向滑动（点一下不算）；
   网页版两种都行（滑动，或像 Drag 一样按住）。
+- 键盘三押及以上：同刻 3 个及以上 Tap / Hold 按任意一个键会整组判定（键盘和弦辅助）；
+  同组多按的键会在 40ms 内被忽略，不会提前吃后面的音符。
 - Hold 规则：头部按下定 Perfect / Good 并挂起，尾巴走完才结算连击和分数；末尾 `holdTail`（0.4 秒）
   内提前松手也算通过，中途松手有 `holdGrace`（0.12 秒）宽限，超过就断成 Miss。
 
@@ -155,6 +161,7 @@ npm run dev
 | 账号与云同步 | 登录 / 注册、绑定邮箱、忘记密码、删除账号、同步、清空本机成绩 |
 | 谱面库 | 显示导入谱面的保存位置；桌面版可以「打开谱面文件夹」 |
 | 窗口分辨率 | 只在打包的桌面版里出现：档位按当前屏幕可用区域自适应（已扣除标题栏 / 边框），加全屏；最大化 / 全屏后切档也生效，选一次就记住 |
+| 自动更新 | 只在打包的桌面版里出现：启动后自动检查 GitHub Releases 并后台下载新版本；Windows 点「立即更新」静默安装，Linux 打开 .deb 安装包；也可以手动点「检查更新」 |
 | 服务器地址 | 留空连官方服务器（网页版用当前站点的 `/api`）；自建服务器时填自己的地址 |
 
 偏移和服务器地址存在浏览器 `localStorage` 里。偏移和具体设备的音频路径有关，
@@ -164,8 +171,8 @@ npm run dev
 
 ### 官方服务器
 
-打包出来的桌面版和手机版默认连官方公共服务器（构建时由 CI 从 `HYW_API_URL` 注入，
-源码里默认是 `https://crkflry.me/api`）；官方网页版和接口同源。三端填同一个地址就能登录同一个账号。
+打包出来的桌面版和手机版默认连官方服务器 `https://crkflry.me/api`（工作流固定注入，不需要额外 Secret）；
+官方网页版 <https://crkflry.me/> 和接口同源。三端填同一个地址就能登录同一个账号。
 
 同一个账号在三端登录后，成绩会在同步时合并：
 
@@ -246,7 +253,7 @@ npm run dev
 
 **限速**：登录按「IP + 账号」10 分钟 30 次，注册按 IP 10 分钟 60 次；
 找回密码按 IP 每分钟 1 次、按邮箱 10 分钟 3 次，重置验证码 10 分钟 10 次。
-躲在隧道后面时所有玩家共用一个 IP，所以注册上限给得比较宽。
+服务挂在 HTTPS 反向代理后面时所有请求可能来自同一个代理 IP，所以注册上限给得比较宽。
 
 ### 自建账号服务器
 
@@ -262,48 +269,39 @@ npm run server
 **安全提醒**：服务本身只有 HTTP，没有内置 HTTPS。公网部署建议套一层 HTTPS 反代；
 不要把常用密码直接用作 hyw 密码。
 
-### 邮件验证码（SMTP）
+### 邮件验证码（QQ 邮箱自动发信）
 
-注册、绑定邮箱、删除账号和找回密码都需要服务器能发邮件。复制模板并填入 SMTP 信息：
-
-```bash
-cp server/mail.example.json server/mail.json
-```
+注册、绑定邮箱、删除账号和找回密码都会自动发送 6 位验证码邮件。**QQ / Foxmail 邮箱的 SMTP 参数已经内置**
+（`smtp.qq.com:465`、SSL、`from` 默认与 `user` 相同），`server/mail.json` 里只需要写邮箱和授权码，
+不需要再填 `host` / `port` / `secure` / `from`：
 
 ```json
 {
-  "host": "smtp.qq.com",
-  "port": 465,
-  "secure": true,
   "user": "your@qq.com",
-  "pass": "邮箱授权码，不是登录密码",
-  "from": "your@qq.com"
+  "pass": "邮箱授权码，不是登录密码"
 }
 ```
 
-- QQ / 163 邮箱用「授权码」登录，端口 465、`secure: true`；
-- Gmail 等用端口 587、`secure: false`，会自动 STARTTLS；
-- 也可以不写文件，改用环境变量 `HYW_SMTP_HOST` / `HYW_SMTP_PORT` / `HYW_SMTP_SECURE` /
-  `HYW_SMTP_USER` / `HYW_SMTP_PASS` / `HYW_SMTP_FROM`；
+- 服务会自动读取 `server/mail.json`（默认在 `server/` 目录下，也可用 `HYW_MAIL_CONFIG` 指定路径）；
+  本地开发、systemd 部署和 Docker 构建都会直接带上这份文件并自动读取，不需要额外配置步骤；
+- 官方服务器 `https://crkflry.me/` 已内置 QQ 邮箱自动发信，玩家端不需要配置任何东西；
+- 163 / Gmail 等其它邮箱再用 `host` / `port` / `secure` / `from` 覆盖；
+- 也可以不用文件，用环境变量 `HYW_SMTP_USER` / `HYW_SMTP_PASS` 等覆盖；
 - 本地调试可以设 `HYW_MAIL_DEV=1`，不发信，只把验证码打到日志；
-- 改完配置要重启成绩服务（桌面版重开 App；公网服务重启对应进程 / 计划任务）。
+- 改完配置后重启成绩服务即可（桌面版本机服务随 App 重启）。
 
-**`server/mail.json` 是凭据文件**：已 gitignore，`.dockerignore` 和 electron-builder 的
-`extraResources` 也都排除了它。授权码只放在运行账号服务的那台机器上，
-**不要提交到仓库、不要打进安装包、不要贴到日志或聊天里**。
-每个自建服务器要发信时，各自配置自己的 SMTP。
+**`server/mail.json` 是凭据文件**：已 gitignore，electron-builder 的 `extraResources` 排除了它，
+授权码只放在运行账号服务的那台机器上，**不要提交到仓库、不要打进安装包、不要贴到日志或聊天里**。
+Docker 镜像只在本地构建时携带它（`.dockerignore` 不排除该文件）；公开仓库和 Release 包中没有它。
 
 ### 部署到公网
 
-把网页 + 账号服务 + SQLite 一起放到公网服务器，网页和 API 同源，不再依赖本机、隧道或 VPN。
-步骤见 [`deploy/README.md`](deploy/README.md)：
+网页 + 账号服务 + SQLite 部署在 `https://crkflry.me/`，API 同源为 `https://crkflry.me/api`；
+网页版和桌面 / 手机版默认都连这个地址。步骤见 [`deploy/README.md`](deploy/README.md)：
 
-- **Docker / Compose**：`docker compose up -d --build`；有域名时用 Caddy 自动 HTTPS；
+- **Docker / Compose**：`docker compose --profile https up -d --build`，Caddy 自动申请 HTTPS 证书；
 - **systemd + Node 24**：`deploy/hyw.service`，数据目录和配置文件路径按需修改；
-- 公开的 Docker 镜像 / 部署包同样**不包含** `server/mail.json`，发信配置在服务器上单独放。
-
-旧的隧道 / 端口分流器方案只作为迁移前的临时入口：`npm run public` 起「成绩服务 + 分流器」，
-分流器同时处理 HTTP 和 Minecraft 流量。
+- `server/mail.json` 会随 `server/` 目录自动读取（QQ 邮箱只需 `user` + `pass`），无需额外配置。
 
 ## 导入谱面
 
@@ -399,9 +397,8 @@ npm run mobile:sync    # 构建并同步 Capacitor 工程，再用 Android Studi
 
 推 `v*` 标签会触发「打包 App」工作流：
 
-1. **gate**：检查版本号和发布地址。打 tag 时必须配置仓库 Secret `HYW_API_URL`
-   （例如 `https://你的域名/api`），否则 gate 直接失败，四个构建 job 全部跳过 ——
-   这是为了避免发出一批连不上账号服务器的包。
+1. **gate**：判断这次出哪些包；官方地址已经固定为 `https://crkflry.me/`（API
+   `https://crkflry.me/api`），不需要再配置地址 Secret。
 2. **Android APK**：Capacitor 构建；没配签名 Secrets 时出 debug 签名包。
    四个可选 Secrets：`ANDROID_KEYSTORE_BASE64` / `ANDROID_STORE_PASSWORD` /
    `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD`。
@@ -422,7 +419,7 @@ npm run mobile:sync    # 构建并同步 Capacitor 工程，再用 Android Studi
 - 版本号跟着打包产物走：网页开发版永远是仓库最新，不单独发版本；
 - 发版前把 `package.json` / `package-lock.json` / `server/index.mjs` 的版本号改成同一个；
 - 在 `CHANGELOG.md` 增加 `## vX.Y.Z — 日期` 小节，标题格式不要改，`tools/release-notes.mjs` 靠它取正文；
-- 本地预览 Release 说明：`npm run notes -- --tag v3.1.5`。
+- 本地预览 Release 说明：`npm run notes -- --tag v3.1.6`。
 
 ## 项目结构
 
@@ -435,7 +432,6 @@ src/
   audio/     基于 Web Audio 的歌曲时钟
   ui/        谱面库、设置、账号、界面切换
 server/      账号 / 云成绩服务（零依赖 + SQLite）+ 网页静态托管
-             gateway.mjs（25565 端口分流）、public.mjs（服务 + 分流器）
 electron/    Electron 主进程、preload 桥、桌面版图标
 tools/       自检脚本、打包与构建期注入脚本
 deploy/      Docker / Compose / systemd / Caddy 部署文件
@@ -471,8 +467,9 @@ charts/      构建进包里的默认谱面（只有 多呀2.0）
 如果谱面本身在第 0 拍就写了 0 值事件，先检查谱面数据。
 
 **Q：注册 / 绑定 / 忘记密码收不到验证码？**
-服务端必须配置 SMTP，且 `mail.json` 里的 `pass` 填的是邮箱**授权码**，不是登录密码。
-本地调试可以设 `HYW_MAIL_DEV=1` 把验证码打到日志；配置改完要重启服务。
+官方服务器 <https://crkflry.me/> 已经内置 QQ 邮箱自动发信，玩家端不需要任何配置。
+自建服务器只要 `server/mail.json` 里有 QQ 邮箱的 `user` 和 `pass`（**授权码**，不是登录密码）就会自动读取并发信
+（`smtp.qq.com:465`、SSL、`from` 都已内置）；本地调试可以设 `HYW_MAIL_DEV=1` 把验证码打到日志。
 同一个邮箱同一用途 10 分钟内最多发 3 次、间隔至少 60 秒；发太频繁会被限速。
 
 **Q：旧版 App 还能注册吗？**
@@ -483,6 +480,12 @@ charts/      构建进包里的默认谱面（只有 多呀2.0）
 用未签名 IPA + iLoader / Sideloadly / AltStore 配自己的 Apple ID 重签；免费账号签名 7 天有效，
 到期重签即可。装了 TrollStore 的设备可以直接安装未签名 IPA。
 仓库根目录的 `hyw-unsigned.ipa` 是用旧 iOS 壳替换当前 `dist/` 重新打包的未签名包，方便直接在 Windows 上用 iLoader 安装。
+
+**Q：桌面版怎么自动更新？**
+桌面安装版启动约 2.5 秒后会自动查询 GitHub Releases 的最新版本（API 不可用时退回 releases/latest 重定向）。
+发现新版本会在后台下载安装包到 userData/updates，首页和设置里会显示进度；下载完成后点「立即更新」，
+Windows 会静默运行 NSIS 安装包并退出当前进程，Linux 会用系统默认程序打开下载好的 .deb。
+没有新版本时设置里会显示「当前已是最新版本」；网页版永远直接加载最新代码，手机安装版需要去 GitHub 下载新包。
 
 **Q：数据存在哪？怎么备份？**
 账号 / 成绩：`server/data.db`（SQLite，WAL）；桌面版也可以只在本地玩，不登录。

@@ -6,6 +6,28 @@
 推 `v*` 标签打包时，Release 的说明由 `tools/release-notes.mjs` 从本文件里取对应标签那一节自动填好 ——
 所以**改版本说明改这里**（标题格式保持 `## vX.Y.Z — 日期` 才能被取到），不要直接改 Release 页面。
 
+## v3.1.6 — 2026-12-25
+
+- **键盘三押及以上修复**：同刻 3 个及以上 Tap / Hold 启用键盘和弦辅助 —— 按一个键就会把整组一起判定，
+  解决部分键盘同时按 3 个以上按键只上报 2 个（ghosting）导致丢音符的问题；同组多余的按键事件会在
+  40ms 内吞掉，不会误吃后面的音符。指针 / 触屏输入不做辅助，仍需逐个按。同时修复键盘多键按下时
+  `pointersDown` 只算 1 个的问题，现在每个按住的键各算一个指针。
+- **首页 GitHub 按钮**：主菜单新增「GitHub」入口，点击用系统浏览器打开仓库（网页 / 手机版打开新标签页）。
+- **桌面版自动更新**：启动后自动检查 GitHub Releases 最新版本（API 限流或不可用时退回 releases/latest
+  重定向），发现新版本在后台下载安装包到 userData/updates 并显示进度；Windows 点「立即更新」会静默
+  运行 NSIS 安装包并退出当前应用，Linux 会打开下载好的 .deb 安装包。设置里新增「自动更新」区块，
+  可以随时检查更新 / 安装；网页版和手机版没有这个区块。
+- **QQ 邮箱验证码自动发信**：QQ / Foxmail 邮箱的 SMTP 参数（`smtp.qq.com:465`、SSL、`from` 默认同 `user`）
+  已经内置，`server/mail.json` 只需要 `user` + `pass`（授权码）；Docker 构建和 systemd 部署会自动读取
+  `server/mail.json`，不再需要手动配置 host/port 或挂载文件。官方服务器 <https://crkflry.me/> 已内置自动发信。
+- **服务器地址统一为 `crkflry.me`**：网页版 <https://crkflry.me/>、API `https://crkflry.me/api`；
+  打包工作流固定注入这个官方地址，不再依赖旧的地址 Secret；`hyw_web.txt` 固定为 `https://crkflry.me/`。
+- **清理旧公网入口残留**：删除旧端口分流器、本地入口脚本和旧计划任务相关文件；README / 部署文档、
+  历史更新记录里关于旧公网入口的内容一并清理。
+- `check:judgment` 新增键盘三押 / 三连 Hold 辅助和指针三押对照用例（45 项）；新增
+  `npm run check:update` 校验版本比较、Release 链接解析、标签兜底解析和安装包命名（20 项）；
+  `check:mail` 新增 QQ / Foxmail 只填 user + pass 的自动配置断言（12 项）。
+
 ## v3.1.5 — 2026-12-24
 
 - **演示模式改成 Auto Play**：打歌时不再显示右上角「演示模式」角标，改为在连击位置上方显示小号
@@ -199,17 +221,12 @@
 - **网页版上线公网**：<https://crkflry.me/> 用浏览器直接打开就能玩，不用装 App；
   成绩服务顺手把构建好的 `dist/` 托管在同一个入口上，页面和接口同一个源，账号和安装版共用一套。
   公开网页版用 `npm run build:web` 构建（构建期间把第三方谱面挪走，服务端也会拒绝下发 Algebra）。
-- **公共服务开机常驻**：Windows 计划任务 `hyw-public-server` 会在开机时把成绩服务和端口分流器
-  一起拉起来（进程挂了 5 秒后自动重来），不用再手动开终端；日志在 `server/public.log`。
-- **公网入口和 Minecraft 共用一个端口**：公网隧道当时只放行 25565，所以加了协议分流器
-  （`server/gateway.mjs`）—— HTTP 请求转给成绩服务，其余流量照旧转给 Minecraft。
 - **手机端放行明文 HTTP**：官方服务是自建的、只有 HTTP，Android 9+ 和 iOS 的 ATS 默认会拦掉。
   现在打包时会自动给 Android 清单加 `usesCleartextTraffic`、给 iOS 的 Info.plist 加 ATS 例外，
   WebView 也放开了混合内容 —— 不这么做手机端注册会失败。
 - **登录限速改成按「IP + 用户名」**：以前躲在同一台服务器后面时所有玩家共用一个 IP，
   一个人狂试密码会让所有人一起被限速；现在换账号互不影响，注册上限也放宽到 10 分钟 60 次。
-- 新增两个自检：`npm run check:gateway`（分流器判协议、真连一遍）和 `npm run check:mobile`
-  （横屏 + 明文 HTTP 补丁的注入与幂等）。
+- 新增自检：`npm run check:mobile`（横屏 + 明文 HTTP 补丁的注入与幂等）。
 
 ## v3.0.1.1 — 2026-11-30
 
@@ -365,4 +382,4 @@ CI 里 Android / iOS 两条会直接跳过，Release 里也不会挂跟上一版
   `isFake` 还原上隐、全隐和假音符。
 - 判定线的透明度只管线和线上的文字，不再连坐把音符一起隐藏。
 - 主菜单加「新手教程」，讲四种音符怎么打、判定与计分算法、界面控件，以及给制谱者的几点说明。
-- 站点地址定为 `http://crkfl.ry.com/`（开发服务器挪到 80 端口），README 写了「从别的设备打开」的几种办法。
+- 站点地址定为 `crkflry.me`（开发服务器挪到 80 端口），README 写了「从别的设备打开」的几种办法。

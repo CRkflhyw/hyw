@@ -22,6 +22,8 @@ export interface TapInput {
    * 否则纯键盘玩到带滑动的段落就断了。
    */
   flickable?: boolean;
+  /** 这次输入来自键盘（三押及以上同刻 Tap/Hold 会用键盘和弦辅助补齐） */
+  keyboard?: boolean;
 }
 
 /** 默认用来代替手指的按键（整键盘模式下所有字母都算） */
@@ -82,9 +84,9 @@ export class InputTracker {
     target.addEventListener('contextmenu', this.preventDefault);
   }
 
-  /** 当前有几个指针按在屏幕上（长按和 Drag 音符都靠它） */
+  /** 当前按下的指针数：每个触点、每个按住的键盘键都各算一个（长按、Drag 和 Flick 都靠它） */
   get pointersDown(): number {
-    return this.pointers.size + (this.keys.size > 0 ? 1 : 0);
+    return this.pointers.size + this.keys.size;
   }
 
   /** 当前按着的字母键数量（键盘模式下用来把 Flick 当作 Drag 自动判定） */
@@ -190,6 +192,7 @@ export class InputTracker {
       x: window.innerWidth / 2,
       y: window.innerHeight / 2,
       flickable: this.fullKeyboard,
+      keyboard: true,
     });
   };
 

@@ -148,6 +148,19 @@ try {
   const plain = createMailer({ env: {}, log: () => {} });
   check(plain.configured === false, '没配置 SMTP 时明确标记为不可用');
 
+  const qq = createMailer({
+    env: { HYW_SMTP_USER: 'someone@qq.com', HYW_SMTP_PASS: 'qq-auth-code' },
+    log: () => {},
+  });
+  check(qq.configured === true, 'QQ 邮箱只填 user + pass 就能自动配置 SMTP（host/port 内置）');
+  const foxmail = createMailer({
+    env: { HYW_SMTP_USER: 'someone@foxmail.com', HYW_SMTP_PASS: 'qq-auth-code' },
+    log: () => {},
+  });
+  check(foxmail.configured === true, 'Foxmail 邮箱同样自动配置');
+  const qqNoPass = createMailer({ env: { HYW_SMTP_USER: 'someone@qq.com' }, log: () => {} });
+  check(qqNoPass.configured === false, 'QQ 邮箱缺少授权码时仍明确标记未配置');
+
   let devLog = '';
   const dev = createMailer({ env: { HYW_MAIL_DEV: '1' }, log: (...args) => (devLog += args.join(' ')) });
   await dev.sendResetCode({ to: 'dev@example.com', code: '135790', expiresMinutes: 15 });

@@ -65,6 +65,8 @@ export class PlaySession {
   /** 第一个还没走完判定窗口的音符下标 */
   private cursor = 0;
   private readonly holding = new Set<JudgeNote>();
+  /** 键盘和弦辅助后的一小段时间内吞掉同一组多出来的按键事件，避免误吃后面的音符 */
+  private chordAbsorbUntil = -1;
 
   /**
    * Flick 是否像 Drag 一样自动判定：到判定线时有指针 / 按键按着就 Perfect。
@@ -74,6 +76,13 @@ export class PlaySession {
 
   /** 演示模式 / Auto Play：没有玩家输入，由 update() 自动把所有音符判成 Perfect */
   autoPlay = false;
+
+  /**
+   * 键盘和弦辅助：三押及以上同刻的 Tap/Hold，按一个键就把整组一起判掉。
+   * 有些键盘同时按 3 个以上按键会漏报（ghosting），靠这个补齐；
+   * 指针 / 触屏输入不受影响。
+   */
+  keyboardChordAssist = true;
 
   /** 这一局是否已经由 Auto Play 判过音符（中途关掉演示模式也不能把成绩算进纪录） */
   usedAutoPlay = false;
@@ -142,6 +151,7 @@ export class PlaySession {
     this.lastGrade = null;
     this.lastGradeAt = 0;
     this.usedAutoPlay = false;
+    this.chordAbsorbUntil = -1;
   }
 
   /** 渲染层用这个查音符当前状态；返回 undefined 表示这个音符不参与判定 */
@@ -195,10 +205,25 @@ export class PlaySession {
     this.maxCombo = Math.max(this.maxCombo, this.combo);
   }
 
+  /** 开始按住一个长条：头部评级先挂起，尾巴走完再结算 */
+  private startHold(jn: JudgeNote, grade: Grade, seconds: number): void {
+    jn.headGrade = grade;
+    // 按住期间的持续特效也要用头部评级配色
+    jn.grade = grade;
+    jn.holding = true;
+    jn.lastHeldAt = seconds;
+    this.holding.add(jn);
+    // 头部仍然立刻给一次判定文字反馈
+    this.lastGrade = grade;
+    this.lastGradeAt = seconds;
+  }
+
   /**
    * 处理一个输入事件。返回被判定到的音符，没命中返回 null。
    */
   handleInput(input: TapInput): JudgeNote | null {
+    if (input.keyboard && input.seconds <= this.chordAbsorbUntil) return null;
+
     const allowTypes: NoteType[] =
       input.kind === 'flick'
         ? [NoteType.Flick]
@@ -227,19 +252,35 @@ export class PlaySession {
 
     if (!best) return null;
 
-    const grade = bestDiff <= JUDGMENT.perfect ? Grade.Perfect : Grade.Good;
+    const gradeOf = (diff: number): Grade =>
+      Math.abs(diff) <= JUDGMENT.perfect ? Grade.Perfect : Grade.Good;
 
+    // 键盘三押及以上同刻 Tap/Hold：按一个键就把同刻整组一起判掉，
+    // 解决部分键盘同时按 3 个以上按键会漏报（ghosting）的问题。
+    if (input.keyboard && this.keyboardChordAssist) {
+      const group = this.notes.filter(
+        (jn) =>
+          !jn.resolved &&
+          !jn.broken &&
+          !jn.holding &&
+          (jn.note.type === NoteType.Tap || jn.note.type === NoteType.Hold) &&
+          Math.abs(jn.hitSeconds - best.hitSeconds) <= 0.005 &&
+          Math.abs(jn.hitSeconds - input.seconds) <= JUDGMENT.good,
+      );
+      if (group.length >= 3) {
+        this.chordAbsorbUntil = input.seconds + 0.04;
+        for (const jn of group) {
+          const grade = gradeOf(jn.hitSeconds - input.seconds);
+          if (jn.note.type === NoteType.Hold) this.startHold(jn, grade, input.seconds);
+          else this.applyGrade(jn, grade, input.seconds);
+        }
+        return group[0] ?? best;
+      }
+    }
+
+    const grade = gradeOf(best.hitSeconds - input.seconds);
     if (best.note.type === NoteType.Hold) {
-      // 长条头部先挂起：评级按头部的时机定，分数 / 连击等尾巴走完再算
-      best.headGrade = grade;
-      // 按住期间的持续特效也要用头部评级配色
-      best.grade = grade;
-      best.holding = true;
-      best.lastHeldAt = input.seconds;
-      this.holding.add(best);
-      // 头部仍然立刻给一次判定文字反馈
-      this.lastGrade = grade;
-      this.lastGradeAt = input.seconds;
+      this.startHold(best, grade, input.seconds);
       return best;
     }
 

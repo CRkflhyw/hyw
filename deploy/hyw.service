@@ -14,7 +14,7 @@ Environment=HYW_HOST=0.0.0.0
 Environment=HYW_PORT=8090
 Environment=HYW_DB=/var/lib/hyw/data.db
 Environment=HYW_STATIC_DIR=/opt/hyw/dist
-Environment=HYW_MAIL_CONFIG=/etc/hyw/mail.json
+# 默认自动读取 /opt/hyw/server/mail.json；放在别处再用 HYW_MAIL_CONFIG 指定
 Restart=always
 RestartSec=3
 NoNewPrivileges=true

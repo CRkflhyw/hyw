@@ -14,6 +14,7 @@ const { app, BrowserWindow, Menu, ipcMain, protocol, net, screen, shell } = requ
 const { join, normalize, sep } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } = require('node:fs');
+const { setupUpdater } = require('./updater.cjs');
 
 const DIST = join(__dirname, '..', 'dist');
 const ENTRY = 'app://hyw/index.html';
@@ -284,6 +285,12 @@ async function main() {
   });
   Menu.setApplicationMenu(null);
 
+  // 页面里的外链（比如首页的 GitHub 按钮）交给系统浏览器打开，不在应用里新开窗口
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+
   // 窗口先按上次的尺寸创建，再扣掉标题栏 / 边框夹进屏幕可用区域并居中，
   // 避免默认的 1280×720 在 150% 缩放的 1080p 屏上顶出任务栏 / 屏幕边缘
   frameCache = null;
@@ -336,6 +343,9 @@ async function main() {
     win.setFullScreen(Boolean(on));
     return currentSizePayload(win);
   });
+
+  // 自动更新：启动后自动查 GitHub Releases、后台下载安装包，点「立即更新」安装
+  const updater = setupUpdater({ app, win, net, shell, ipcMain });
 
   // 导入的谱面：存进 userData/charts（真的文件夹），并通过 app://hyw/imports/<文件> 读回来
   ipcMain.handle('hyw:charts-list', () => listSavedCharts());
@@ -424,6 +434,7 @@ async function main() {
   }
   win.once('ready-to-show', () => win.show());
   await win.loadURL(ENTRY);
+  updater.start();
 
   if (process.env.HYW_SMOKE === '1') {
     // 自检：等页面里的脚本跑起来，把谱面库和渲染状态打出来
@@ -442,6 +453,7 @@ async function main() {
               fullKeyboard: window.hyw.input.fullKeyboard,
               // 分辨率的设置块只有桌面版才有
               windowBlockHidden: document.getElementById('setting-window').hidden,
+              updatesBridge: !!(window.hywDesktop && window.hywDesktop.updates),
               // 打包版的默认服务器应该是官方公共地址（app:// 没有同源后端）
               defaultServer: window.hyw.account().defaultServerUrl,
             };
