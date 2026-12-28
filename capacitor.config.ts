@@ -27,6 +27,19 @@ const config: CapacitorConfig = {
     // 音游是横屏玩的
     // @ts-expect-error CapacitorConfig 里这个是实验性字段，但确实生效
     preferredContentMode: 'mobile',
+    // 禁止 WKWebView 滚动 / 回弹 / 链接预览：触摸拖动不会触发 pointercancel，判定不丢
+    scrollEnabled: false,
+    allowsLinkPreview: false,
+    contentInset: 'never',
+    zoomEnabled: false,
+  },
+  plugins: {
+    SystemBars: {
+      // Android 全面屏沉浸模式：隐藏状态栏 / 导航栏，WebView 铺满整屏，全屏都能判定
+      hidden: true,
+      insetsHandling: 'css',
+      initialViewportFitValueHint: 'cover',
+    },
   },
 };
 

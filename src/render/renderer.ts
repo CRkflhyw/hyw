@@ -1,16 +1,12 @@
 import { Container, Graphics, Sprite, Text, Texture, type Application } from 'pixi.js';
-import { rpeRotateToRadians, textAt, textEventAt, trackValueAt } from '../chart/parse';
+import { textAt, textEventAt, trackValueAt } from '../chart/parse';
 import type { LineTextures } from '../chart/textures';
 import { DEFAULT_LINE_UNITS } from '../chart/textures';
-import { NoteType, type Chart, type JudgeLine } from '../chart/types';
+import { resolveLineTransforms } from '../chart/transform';
+import { NoteType, type Chart } from '../chart/types';
+import { PLAYFIELD_HEIGHT } from '../game/field';
 import { Grade } from '../game/judgment';
 import type { PlaySession } from '../game/session';
-
-/**
- * RPE 坐标里 playfield 的高度固定是 900（y 从 -450 到 450），渲染时按画布高度铺满。
- * 横坐标用同一个比例，所以宽屏会看到比设计稿更宽的范围，和 Phigros 的行为一致。
- */
-const PLAYFIELD_HEIGHT = 900;
 
 /**
  * 音符在 RPE 坐标下的基准尺寸。
@@ -59,17 +55,6 @@ const GRADE_COLOR: Record<Grade, number> = {
 
 /** 断掉 / 漏掉的长条压暗到原透明度的多少倍（和 kipphi-player 的 miss 音符一致） */
 const MISSED_HOLD_ALPHA = 0.35;
-
-interface LineTransform {
-  x: number;
-  y: number;
-  /** 弧度，RPE 坐标系（y 轴向上） */
-  theta: number;
-  /** 0~1，用于线和文字显示 */
-  alpha: number;
-  /** 累加后的原始透明度（可能为负：RPE 用负数表示隐藏这条线上的音符） */
-  alphaRaw: number;
-}
 
 /**
  * 音符贴图。形状照着 PhiEdit 的内置贴图来：
@@ -610,60 +595,6 @@ export class ChartRenderer {
   }
 
   /**
-   * 解析判定线的世界变换，顺带处理父级链。
-   *
-   * RPE 的 `father` 是层级变换：子线的位移要按父线的旋转摆到父线坐标系里，
-   * 旋转也要累加。谱面里用得很普遍（一个参考谱面 282 条线里有 160 条带父级）。
-   */
-  private resolveTransforms(chart: Chart, beats: number): LineTransform[] {
-    const out: (LineTransform | undefined)[] = new Array(chart.lines.length);
-    const visiting = new Uint8Array(chart.lines.length);
-
-    const compute = (index: number): LineTransform => {
-      const cached = out[index];
-      if (cached) return cached;
-
-      const line: JudgeLine = chart.lines[index];
-      const alphaRaw = trackValueAt(line.alpha, beats);
-      const local: LineTransform = {
-        x: trackValueAt(line.moveX, beats),
-        y: trackValueAt(line.moveY, beats),
-        // 谱面里存的是角度（正方向 = 屏幕上顺时针），转成 RPE 坐标系里的弧度
-        theta: rpeRotateToRadians(trackValueAt(line.rotate, beats)),
-        // 多层 alpha 相加后可能超过 255，统一夹到 0~1；负值按隐藏处理
-        alpha: Math.min(1, Math.max(0, alphaRaw / 255)),
-        alphaRaw,
-      };
-
-      let result = local;
-      const father = line.father;
-      if (father >= 0 && father < chart.lines.length && father !== index && !visiting[father]) {
-        visiting[index] = 1;
-        const parent = compute(father);
-        visiting[index] = 0;
-        const cos = Math.cos(parent.theta);
-        const sin = Math.sin(parent.theta);
-        result = {
-          x: parent.x + local.x * cos - local.y * sin,
-          y: parent.y + local.x * sin + local.y * cos,
-          // 位置永远跟着父线公转；子线自己的角度只有 rotateWithFather=true 才加上父线角度
-          theta: (line.rotateWithFather ? parent.theta : 0) + local.theta,
-          // alpha 不沿父级相乘：它是每条线自己的属性
-          alpha: local.alpha,
-          alphaRaw: local.alphaRaw,
-        };
-      }
-
-      out[index] = result;
-      return result;
-    };
-
-    const result: LineTransform[] = new Array(chart.lines.length);
-    for (let i = 0; i < chart.lines.length; i++) result[i] = compute(i);
-    return result;
-  }
-
-  /**
    * 某条判定线当前的计算结果。用于调试渲染问题（比如贴图尺寸算得对不对），
    * 也方便自动化验证 —— 标签页不可见时截图不可靠。
    */
@@ -717,7 +648,7 @@ export class ChartRenderer {
     const centerY = height / 2;
 
     const beats = chart.time.beatsAt(seconds);
-    const transforms = this.resolveTransforms(chart, beats);
+    const transforms = resolveLineTransforms(chart, beats);
     const lineFloors = chart.lines.map((line) => line.speed.floorAt(beats));
 
     this.taps.begin();

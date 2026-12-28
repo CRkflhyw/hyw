@@ -58,12 +58,19 @@ export const JUDGMENT = {
    * false：点一下也能命中，桌面鼠标操作会轻松很多。
    */
   flickRequiresGesture: true,
-} as const;
 
-// 说明：这里没有「位置判定」的开关，因为 Phigros 本来就没有 ——
-// 手指点在哪里都算命中，判定只看时间。要改成传统音游那种需要按位置的玩法，
-// 得把屏幕坐标换算回 RPE 坐标、再和音符的 positionX 比对，
-// 换算需要用到渲染层当前的判定线变换。
+  /**
+   * 触屏「垂直判定」带的半宽，RPE 单位（沿判定线方向）。
+   *
+   * Phigros 不是全屏判定，而是垂直判定：把触点换算到判定线局部坐标后，
+   * 只看它沿判定线方向离音符 `positionX` 的距离，超过这个带宽就不算点中；
+   * 垂直于判定线的方向没有限制（一条无限长的带）。数值和 kipphi-player 的
+   * `PLAY_BAND_HALF = 150` 一致，大约是音符宽度（200）的 3/4。
+   *
+   * 手机 / 触屏走这套判定；电脑鼠标和键盘没有落点，仍然保持全屏判定。
+   */
+  touchBandHalf: 150,
+} as const;
 
 /** 星级评价，按总分划档。分段是我按 Phigros 的印象定的，可以改。 */
 export const RANKS: readonly { min: number; label: string }[] = [

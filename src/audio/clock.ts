@@ -68,7 +68,8 @@ export class SongClock {
 
     const offset = Math.max(0, Math.min(fromSeconds, this.buffer.duration));
     this.startOffset = offset;
-    this.startCtxTime = this.ctx.currentTime;
+    const now = this.ctx.currentTime;
+    this.startCtxTime = Number.isFinite(now) ? now : 0;
     this.pausedAt = offset;
 
     const source = this.ctx.createBufferSource();
@@ -119,9 +120,17 @@ export class SongClock {
   get rawSeconds(): number {
     if (!this.playing) return this.pausedAt;
 
-    // 输出延迟：从音频被处理到实际发出声音之间的时间
-    const latency = this.ctx.outputLatency ?? 0;
-    return this.startOffset + (this.ctx.currentTime - latency - this.startCtxTime);
+    // 输出延迟：从音频被处理到实际发出声音之间的时间。
+    // 个别设备 / 驱动会报 NaN 或非有限值，不能让它把歌曲时间变成 NaN 卡死。
+    const now = this.ctx.currentTime;
+    if (!Number.isFinite(now)) return this.pausedAt;
+    const latencyRaw = this.ctx.outputLatency;
+    const latency =
+      typeof latencyRaw === 'number' && Number.isFinite(latencyRaw) && latencyRaw >= 0
+        ? latencyRaw
+        : 0;
+    const raw = this.startOffset + (now - latency - this.startCtxTime);
+    return Number.isFinite(raw) ? raw : this.pausedAt;
   }
 
   /** 歌曲当前的播放位置，秒（已经扣掉校准偏移；暂停和播放时同一个坐标系） */

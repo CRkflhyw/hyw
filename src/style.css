@@ -21,6 +21,10 @@ body {
   color: #e8eefc;
   font: 13px/1.5 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: none;
+  overscroll-behavior: none;
 }
 
 body {
@@ -63,6 +67,7 @@ body[data-screen="play"] #screen-play {
   inset: 0;
   z-index: 1;
   visibility: hidden;
+  touch-action: none;
 }
 
 body[data-screen="play"] #stage {
@@ -516,8 +521,8 @@ button:hover {
  */
 #info {
   position: fixed;
-  top: 10px;
-  left: 10px;
+  top: calc(10px + env(safe-area-inset-top, 0px));
+  left: calc(10px + env(safe-area-inset-left, 0px));
   z-index: 2;
   padding: 7px 11px;
   line-height: 1.45;
@@ -526,7 +531,7 @@ button:hover {
 }
 
 #info[data-placement="bar"] {
-  left: 7px;
+  left: calc(7px + env(safe-area-inset-left, 0px));
   width: calc(var(--scene-bar, 0px) - 14px);
   padding: 0;
 }
@@ -577,8 +582,8 @@ button:hover {
  */
 .pause-btn {
   position: fixed;
-  top: 14px;
-  right: 14px;
+  top: calc(14px + env(safe-area-inset-top, 0px));
+  right: calc(14px + env(safe-area-inset-right, 0px));
   z-index: 3;
   display: flex;
   gap: 5px;
@@ -615,7 +620,7 @@ button:hover {
  */
 .play-corner {
   position: fixed;
-  bottom: 14px;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
   z-index: 2;
   pointer-events: none;
   text-shadow: 0 2px 14px rgba(0, 0, 0, 0.8);
@@ -626,13 +631,13 @@ button:hover {
 }
 
 .play-corner.name {
-  left: calc(var(--scene-bar, 0px) + 18px);
+  left: calc(var(--scene-bar, 0px) + 18px + env(safe-area-inset-left, 0px));
   font-size: 13px;
   color: #9db2d0;
 }
 
 .play-corner.level {
-  right: calc(var(--scene-bar, 0px) + 18px);
+  right: calc(var(--scene-bar, 0px) + 18px + env(safe-area-inset-right, 0px));
   font-size: 12px;
   letter-spacing: 0.06em;
   color: #8b9db8;
@@ -893,8 +898,8 @@ kbd {
  */
 .hud {
   position: fixed;
-  top: 16px;
-  left: calc(var(--scene-bar, 0px) + 18px);
+  top: calc(16px + env(safe-area-inset-top, 0px));
+  left: calc(var(--scene-bar, 0px) + 18px + env(safe-area-inset-left, 0px));
   z-index: 2;
   display: flex;
   flex-direction: column;
@@ -963,20 +968,6 @@ kbd {
   font-size: 11px;
   letter-spacing: 0.32em;
   color: rgba(200, 220, 245, 0.6);
-}
-
-/* 演示模式 / Auto Play：小号 Auto Play 标签 + 正常连击数字 + 判定文字 */
-#combo[data-auto="1"] {
-  opacity: 0.95;
-}
-
-.combo-auto {
-  margin-bottom: 2px;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.16em;
-  color: rgba(200, 220, 245, 0.65);
-  line-height: 1.2;
 }
 
 /* 数字变化时轻轻弹一下 */

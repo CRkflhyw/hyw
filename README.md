@@ -33,9 +33,18 @@ Phigros 谱面预览与游玩：导入 `.pez` 谱面包，让谱面自己跑一�
 - **长条判定**：头部按下定 Perfect / Good 并挂起，尾巴走完才结算分数和连击；
   末尾 0.4 秒内提前松手也算通过，中途有 0.12 秒松手宽限，超过就断成 Miss；
   断开或漏掉的长条会压暗继续走到尾巴，不会在判定线处整根消失。
-- **Drag / Flick**：Drag（黄键）在判定线处只要有手指或按键按着就自动 Perfect，命中后会走到判定线
+- **触屏垂直判定**：触屏（手机 App / 网页触屏）按 Phigros 的垂直判定带算 —— 把触点换算到判定线局部坐标，
+  沿判定线方向离音符位置在 ±150（RPE 单位，约 3/4 个音符宽）以内才算点中，垂直于判定线方向不限；
+  判定带会跟着判定线移动 / 旋转。Tap / Hold / Flick 要落在带里，Drag 和长按持续期间也要有手指在带里；
+  鼠标和键盘没有落点，仍然是全屏判定（点 / 按哪里都算，只看时机）。
+- **Drag / Flick**：Drag（黄键）在判定线处只要判定带上有手指或按键按着就自动 Perfect，命中后会走到判定线
   再消失。Flick（红键）按平台区分：电脑端安装版和 Drag 一样，到判定线时按住鼠标 / 任意字母键自动 Perfect；
-  手机 App 端必须朝任意方向滑动；网页端两种都支持（滑动或像 Drag 一样按住自动判定）。
+  手机 App 端要在判定带里朝任意方向滑动；网页端两种都支持（滑动或像 Drag 一样在带里按住自动判定）。
+  Drag 和 Flick 都没有 Good 档：只要在 ±`good` 判定窗口内判上就是 Perfect（金色），不会爆蓝。
+- **手机端漏判修复**：输入时间用事件自带的 `timeStamp` 做延迟补偿（主线程掉帧不会把输入判晚）；
+  触屏按下 / 移动 / 抬起都会采样，帧与帧之间的快速点按、掉帧跨过判定窗口时用轨迹补判 Drag，
+  长按用采样把宽限内最近的按住时刻找回来；鼠标 / 键盘也记录按住时间段补判帧间点击；
+  同一根手指停一下再划可以连续触发 Flick。
 - **键盘和弦辅助**：键盘同时出现 3 个及以上同刻的 Tap / Hold 时，按一个键就会把同刻整组一起判定
   （解决部分键盘同时按 3 个以上按键漏报的问题）；指针 / 触屏输入不受影响，仍要逐个按。
 - **打击特效**：按音符类型区分（点按双环星芒、拖曳小环、滑动交叉刀光、长按双环 + 持续脉冲、Miss 红叉），
@@ -46,10 +55,12 @@ Phigros 谱面预览与游玩：导入 `.pez` 谱面包，让谱面自己跑一�
 - **GitHub 按钮与自动更新**：首页主菜单有「GitHub」入口；桌面安装版启动后会自动检查 GitHub Releases，
   有新版本就在后台下载安装包，点「立即更新」安装（Windows 静默安装并退出，Linux 打开 .deb），
   设置里也有「自动更新」区块可以手动检查。
-- **演示模式（Auto Play）**：自动演奏并在连击位置显示 Auto Play，结束后出结算画面，
+- **演示模式（Auto Play）**：自动演奏，连击位置直接显示连击数和 Perfect 判定，结束后出结算画面，
   但成绩不计入本机 / 云端纪录，用来检查谱面写出来的观感。
-- 手机端锁横屏；手机 App 去掉了键盘输入等电脑端功能，只保留触屏操作；
-  用手机浏览器打开网页版时竖屏会提示转屏，可以点掉。
+- 手机端锁横屏并开启全面屏（隐藏系统栏 / 状态栏，画布铺满整块屏幕）；手机 App 去掉了键盘输入等电脑端功能，
+  只保留触屏操作；用手机浏览器打开网页版时竖屏会提示转屏，可以点掉。
+- **手机端切后台自动暂停**：切到后台 / 最小化时自动暂停并清空残留触点，回来直接停在暂停界面；
+  暂停菜单只有继续、重来、返回主菜单。
 
 **谱面**
 
@@ -81,13 +92,13 @@ Phigros 谱面预览与游玩：导入 `.pez` 谱面包，让谱面自己跑一�
 | 网页版 | [https://crkflry.me/](https://crkflry.me/) | 浏览器打开就能玩，不用安装；账号和安装版共用同一个服务 |
 | Windows | [最新的 `hyw-*-win-setup.exe`](https://github.com/CRkflhyw/hyw/releases/latest) | NSIS 安装程序：双击安装，可以选安装目录；装完从桌面 / 开始菜单打开（约 120 MB） |
 | Linux | [Releases 里的 `hyw-*-linux.deb`](https://github.com/CRkflhyw/hyw/releases) | Debian / Ubuntu 安装包：`sudo apt install ./hyw-*-linux.deb`（或在文件管理器里双击用软件中心安装） |
-| Android | [Releases 里的 `hyw-*.apk`](https://github.com/CRkflhyw/hyw/releases) | 手机开「允许安装未知来源」直接装。默认是 debug 签名，覆盖安装前要先卸载旧版（约 6.7 MB） |
-| iPhone | [Releases 里的 `hyw-*-unsigned.ipa`](https://github.com/CRkflhyw/hyw/releases) | **未签名**：用 iLoader / Sideloadly / AltStore 配自己的 Apple ID 签名；免费 Apple ID 签名 7 天有效（约 3.4 MB） |
+| Android | [Releases 里的 `hyw-*.apk`](https://github.com/CRkflhyw/hyw/releases) | 手机开「允许安装未知来源」直接装。v3.1.5 起是固定 release 签名，以后可以直接覆盖安装（约 6.7 MB） |
+| iPhone | [Releases 里的 `.ipa`](https://github.com/CRkflhyw/hyw/releases) | 有 `hyw-v*-*.ipa`（不带 `-unsigned`）时是**已签名** IPA，描述文件里登记的设备可直接安装；只有 `hyw-*-unsigned.ipa` 时是**未签名**包，需要 iLoader / Sideloadly / AltStore 配自己的 Apple ID 重签（免费 Apple ID 7 天有效，约 3.4 MB） |
 
 Release 附件不用登录 GitHub 就能下载。注意：
 
 - **不是每个 Release 都有四端附件**：四段版本号（例如 `v3.0.1.1`）表示只更新桌面端，
-  里面只有 exe 和 .deb 安装包；手机端找最近一个带 `.apk` / `-unsigned.ipa` 的版本。
+  里面只有 exe 和 .deb 安装包；手机端找最近一个带 `.apk` / `.ipa` 的版本。
 - 所有包都只带 `多呀2.0` 一张谱面，CI 里有一道检查守着，第三方谱面不会混进去。
 - 每个 Release 还带一个 `hyw_web.txt`，里面是网页版地址，点开就能复制。
 - 版本改动记在 [CHANGELOG.md](CHANGELOG.md)，Release 说明由它自动生成。
@@ -130,7 +141,7 @@ npm run dev
 | `npm run exe` | 打 Windows 安装程序（产物在 `dist-exe/`） |
 | `npm run linux` | 打 Linux `.deb` 安装包（只能在 Linux 上打） |
 | `npm run mobile:sync` | 构建网页 + 同步到 Capacitor 原生工程 |
-| `npm run notes -- --tag v3.1.5` | 在终端预览某个版本的 Release 说明 |
+| `npm run notes -- --tag v3.1.7` | 在终端预览某个版本的 Release 说明 |
 
 ## 操作
 
@@ -142,12 +153,15 @@ npm run dev
 - <kbd>R</kbd> 只是普通点按键：不会暂停、不会从头重来、也不会刷新，重来走暂停菜单里的「重来」。
 - <kbd>←</kbd> <kbd>→</kbd>：暂停时前后跳 5 秒。
 - 鼠标左键 / 手指：在打歌画面上点按；按住不放可以按 Hold；鼠标右键 / 中键不算判定输入；
-  界面按钮不会被当成音符输入。
-- Drag / Flick 规则：Drag（黄键）到判定线时只要有手指或按键按着就自动 Perfect（不会提前判掉）。
-  Flick（红键）——电脑版和 Drag 一样按住自动 Perfect；手机 App 要朝任意方向滑动（点一下不算）；
-  网页版两种都行（滑动，或像 Drag 一样按住）。
+  界面按钮不会被当成音符输入。鼠标和键盘是全屏判定；触屏要落在音符沿判定线方向的判定带里
+  （垂直判定，带会跟着判定线移动 / 旋转，垂直于判定线的方向不限）。
+- Drag / Flick 规则：Drag（黄键）到判定线时判定带上有手指或按键按着就自动 Perfect（不会提前判掉）。
+  Flick（红键）——电脑版和 Drag 一样按住自动 Perfect；手机 App 要在判定带里朝任意方向滑动（点一下不算）；
+  网页版两种都行（滑动，或像 Drag 一样在判定带里按住）。
 - 键盘三押及以上：同刻 3 个及以上 Tap / Hold 按任意一个键会整组判定（键盘和弦辅助）；
   同组多按的键会在 40ms 内被忽略，不会提前吃后面的音符。
+- 手机端：触屏垂直判定；切后台自动暂停并回到暂停界面；
+  暂停菜单只有「继续 / 重来 / 返回主菜单」，没有设置按钮。
 - Hold 规则：头部按下定 Perfect / Good 并挂起，尾巴走完才结算连击和分数；末尾 `holdTail`（0.4 秒）
   内提前松手也算通过，中途松手有 `holdGrace`（0.12 秒）宽限，超过就断成 Miss。
 
@@ -399,10 +413,14 @@ npm run mobile:sync    # 构建并同步 Capacitor 工程，再用 Android Studi
 
 1. **gate**：判断这次出哪些包；官方地址已经固定为 `https://crkflry.me/`（API
    `https://crkflry.me/api`），不需要再配置地址 Secret。
-2. **Android APK**：Capacitor 构建；没配签名 Secrets 时出 debug 签名包。
-   四个可选 Secrets：`ANDROID_KEYSTORE_BASE64` / `ANDROID_STORE_PASSWORD` /
-   `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD`。
-3. **iOS 未签名 IPA**：产物是 `-unsigned.ipa`，需要玩家自己用 Sideloadly / AltStore 重签。
+2. **Android APK**：Capacitor 构建。四个 Secrets：`ANDROID_KEYSTORE_BASE64` / `ANDROID_STORE_PASSWORD` /
+   `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD`。配了就打 release 签名包并挂进 Release；
+   没配时只留 debug 测试 Artifact，**不会把 debug 包挂进 Release**（发布用 APK 必须是固定 release 签名）。
+3. **iOS IPA**：配了 `IOS_CERTIFICATE_BASE64` / `IOS_CERTIFICATE_PASSWORD` /
+   `IOS_PROVISIONING_PROFILE_BASE64` / `IOS_TEAM_ID` 时，CI 用证书 + 描述文件（Ad Hoc / Development）
+   归档并导出**已签名** `hyw-<tag>.ipa`；可选 `IOS_SIGN_IDENTITY`（默认 `Apple Development`）、
+   `IOS_EXPORT_METHOD`（默认 `development`）。没配这些 Secrets 时退回未签名 `hyw-<tag>-unsigned.ipa`，
+   需要玩家自己用 Sideloadly / iLoader / AltStore 重签。
    仓库里的 `.github/skip-ios` 存在时，gate 会跳过 iOS job、Release 说明里也不列 IPA（要重新出 IPA 删掉这个文件）。
 4. **Windows NSIS** / **Linux .deb**：electron-builder 构建，`--publish never`，
    最后由工作流统一上传 Release。
@@ -419,7 +437,7 @@ npm run mobile:sync    # 构建并同步 Capacitor 工程，再用 Android Studi
 - 版本号跟着打包产物走：网页开发版永远是仓库最新，不单独发版本；
 - 发版前把 `package.json` / `package-lock.json` / `server/index.mjs` 的版本号改成同一个；
 - 在 `CHANGELOG.md` 增加 `## vX.Y.Z — 日期` 小节，标题格式不要改，`tools/release-notes.mjs` 靠它取正文；
-- 本地预览 Release 说明：`npm run notes -- --tag v3.1.6`。
+- 本地预览 Release 说明：`npm run notes -- --tag v3.1.7`。
 
 ## 项目结构
 
@@ -477,8 +495,9 @@ charts/      构建进包里的默认谱面（只有 多呀2.0）
 升级到带验证码的版本后即可注册。
 
 **Q：iPhone 怎么装？**
-用未签名 IPA + iLoader / Sideloadly / AltStore 配自己的 Apple ID 重签；免费账号签名 7 天有效，
-到期重签即可。装了 TrollStore 的设备可以直接安装未签名 IPA。
+有已签名 IPA（`hyw-v*-*.ipa`，不带 `-unsigned`）时，描述文件里登记的设备直接安装即可；
+只有未签名 IPA（`hyw-*-unsigned.ipa`）时用 iLoader / Sideloadly / AltStore 配自己的 Apple ID 重签；
+免费账号签名 7 天有效，到期重签即可。装了 TrollStore 的设备可以直接安装未签名 IPA。
 仓库根目录的 `hyw-unsigned.ipa` 是用旧 iOS 壳替换当前 `dist/` 重新打包的未签名包，方便直接在 Windows 上用 iLoader 安装。
 
 **Q：桌面版怎么自动更新？**
@@ -494,7 +513,7 @@ Windows 会静默运行 NSIS 安装包并退出当前进程，Linux 会用系统
 
 **Q：支持 macOS 吗？**
 仓库没有 macOS 打包 job；可以用 `npm run dev` 在 macOS 浏览器里玩，或者自己用 Electron 打包。
-iOS 的 IPA 是未签名产物，需要自签。
+iOS 的 IPA 在仓库没配 Apple 签名证书 Secrets 时是未签名产物，需要自签；配好证书 / 描述文件后 CI 会出已签名 IPA。
 
 ## 许可证
 

@@ -5,9 +5,10 @@
  * 三个平台的 job 都调用它生成**同一份**正文，所以 Release 由谁先创建、谁后补写都不会歪 ——
  * 以前是各写各的，正文里可能只提了 iPhone 却挂着 Windows 的 exe。
  *
- * 用法：node tools/release-notes.mjs --tag v0.2.4 [--signed] [--platforms win,linux,apk,ipa]
- *   --signed     Android 包是 release 签名（仓库配了 keystore 的 4 个 Secrets），不给就按 debug 签名写。
- *   --platforms  这次 Release 里实际有哪些包，只写出来的那几种（默认四个都有）。
+ * 用法：node tools/release-notes.mjs --tag v0.2.4 [--signed] [--ios-signed] [--platforms win,linux,apk,ipa]
+ *   --signed      Android 包是 release 签名（仓库配了 keystore 的 4 个 Secrets），不给就按 debug 签名写。
+ *   --ios-signed  iPhone 包是已签名 IPA（`hyw-<tag>.ipa`），不给就按未签名 IPA（`hyw-<tag>-unsigned.ipa`）写。
+ *   --platforms   这次 Release 里实际有哪些包，只写出来的那几种（默认四个都有）。
  */
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -46,6 +47,8 @@ if (typeof tag !== 'string' || tag === '') {
 const signedArg = args.get('signed');
 // `--signed` 等价于 `--signed=true`；写成 `--signed=false` 表示明确按 debug 签名写
 const signed = signedArg === true || String(signedArg) === 'true';
+const iosSignedArg = args.get('ios-signed');
+const iosSigned = iosSignedArg === true || String(iosSignedArg) === 'true';
 
 /** 取 CHANGELOG 里这个标签那一节（标题形如 `## v0.2.4 — 2026-11-29`），取不到就返回空串 */
 function changelogSection(tag) {
@@ -63,6 +66,11 @@ const apkSigning = signed
   ? 'release 签名，签名固定，以后的新版本可以直接覆盖安装'
   : 'debug 签名，CI 每次的调试签名都不一样，覆盖安装前要先卸载旧版';
 
+const ipaRow = iosSigned
+  ? `| iPhone | \`hyw-${tag}.ipa\` | **已签名**（Apple Developer 证书）：描述文件里登记的设备可直接安装 |`
+  : `| iPhone | \`hyw-${tag}-unsigned.ipa\` | **未签名**，用 Sideloadly / iLoader / AltStore 配自己的 Apple ID 重签后安装` +
+    '（免费 Apple ID 签名 7 天有效）；装了 TrollStore 的设备可以直接装 |';
+
 const section = changelogSection(tag);
 
 const wanted = String(args.get('platforms') ?? 'win,linux,apk,ipa')
@@ -76,9 +84,7 @@ const rows = {
     `| Linux | \`hyw-${tag}-linux.deb\` | Debian / Ubuntu 安装包：\`sudo apt install ./hyw-${tag}-linux.deb\`` +
     '（或者文件管理器里双击用软件中心安装） |',
   apk: `| Android | \`hyw-${tag}.apk\` | 手机打开「允许安装未知来源」直接装；${apkSigning} |`,
-  ipa:
-    `| iPhone | \`hyw-${tag}-unsigned.ipa\` | **未签名**，用 Sideloadly / AltStore 配自己的 Apple ID 重签后安装` +
-    '（免费 Apple ID 签名 7 天有效）；装了 TrollStore 的设备可以直接装 |',
+  ipa: ipaRow,
 };
 
 /** 表格里出现哪几行；只出了一端（比如只更新桌面端）时，正文别去提没有的安装包 */

@@ -107,6 +107,12 @@ try {
       plist.includes('<string>UIInterfaceOrientationLandscapeRight</string>'),
   );
   check('iOS：放行明文 HTTP（ATS）', plist.includes('NSAllowsArbitraryLoads'));
+  check(
+    'iOS：隐藏状态栏并锁定全屏',
+    plist.includes('<key>UIStatusBarHidden</key>') &&
+      plist.includes('<key>UIRequiresFullScreen</key>') &&
+      plist.includes('<key>UIViewControllerBasedStatusBarAppearance</key>'),
+  );
 
   const innerDict = plist.slice(
     plist.indexOf('<key>CFBundleURLTypes</key>'),

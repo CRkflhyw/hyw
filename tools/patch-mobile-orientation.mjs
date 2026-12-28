@@ -39,6 +39,13 @@ const IOS_ATS = `<key>NSAppTransportSecurity</key>
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>`;
+/** 隐藏状态栏 + 锁定全屏：iPhone / iPad 的 WebView 铺满整屏，全屏都能判定 */
+const IOS_FULLSCREEN = `<key>UIStatusBarHidden</key>
+	<true/>
+	<key>UIViewControllerBasedStatusBarAppearance</key>
+	<false/>
+	<key>UIRequiresFullScreen</key>
+	<true/>`;
 
 /**
  * 在 CI 里额外打一条注解。
@@ -135,8 +142,15 @@ export function patchIos(root = ROOT) {
     notes.push('放行明文 HTTP（ATS）');
   }
 
+  if (!text.includes('UIStatusBarHidden')) {
+    text = insertRootDictEntry(text, IOS_FULLSCREEN);
+    notes.push('隐藏状态栏并锁定全屏');
+  }
+
   const patched =
     text.includes('NSAllowsArbitraryLoads') &&
+    text.includes('UIStatusBarHidden') &&
+    text.includes('UIRequiresFullScreen') &&
     text.includes('<string>UIInterfaceOrientationLandscapeLeft</string>') &&
     !text.includes('<string>UIInterfaceOrientationPortrait</string>');
   if (!patched) {

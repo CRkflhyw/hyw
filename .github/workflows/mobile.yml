@@ -84,6 +84,7 @@ jobs:
           node tools/patch-mobile-orientation.mjs android
 
       - name: 还原签名密钥（配了 Secrets 才有）
+        id: android_signing
         env:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KS_STORE_PW: ${{ secrets.ANDROID_STORE_PASSWORD }}
@@ -99,9 +100,11 @@ jobs:
               echo "HYW_KEY_PASSWORD=$KS_KEY_PW"
               echo "want_release=1"
             } >> "$GITHUB_ENV"
+            echo "want_release=1" >> "$GITHUB_OUTPUT"
             echo "::notice::检测到签名密钥，这次打 release 签名包"
           else
-            echo "::notice::没有配置 ANDROID_KEYSTORE_BASE64，这次打 debug 包（能直接装，但每次 CI 的调试签名都不同，覆盖安装需要先卸载）"
+            echo "want_release=0" >> "$GITHUB_OUTPUT"
+            echo "::notice::没有配置 ANDROID_KEYSTORE_BASE64，这次只出 debug 测试包，不会挂进 Release（发布版必须是 release 签名包）"
           fi
 
       - name: 打 APK（有密钥就出签名版，否则 debug 版）
@@ -140,8 +143,9 @@ jobs:
           path: android/app/build/outputs/apk/**/*.apk
 
       # Artifacts 要登录 GitHub 才能下载；挂进 Releases 就能直接把链接发给别人 / 在手机上点开下载
-      - name: 发 Release（只在推 tag 时跑）
-        if: github.ref_type == 'tag'
+      - name: 发 Release（只在推 tag 且配了签名密钥时跑）
+        # 发布版绝不挂 debug 签名包：没有密钥时这里跳过（已有密钥时正常打 release 包上传）
+        if: github.ref_type == 'tag' && steps.android_signing.outputs.want_release == '1'
         env:
           GH_TOKEN: ${{ github.token }}
           HYW_PUBLIC_URL: https://crkflry.me
@@ -152,6 +156,7 @@ jobs:
           # 正文（含「这一版改了什么」）统一由脚本从 CHANGELOG.md 生成，三个 job 写的是同一份
           node tools/release-notes.mjs --tag "$GITHUB_REF_NAME" \
             --signed="${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}" \
+            --ios-signed="${{ secrets.IOS_CERTIFICATE_BASE64 != '' && secrets.IOS_CERTIFICATE_PASSWORD != '' && secrets.IOS_PROVISIONING_PROFILE_BASE64 != '' && secrets.IOS_TEAM_ID != '' }}" \
             --platforms="${{ needs.gate.outputs.platforms }}" > "$RUNNER_TEMP/notes.md"
           for attempt in 1 2 3 4 5; do
             if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
@@ -234,6 +239,7 @@ jobs:
           # 只出 Windows 的那种版本（四段版本号），正文里就别提手机端安装包了
           node tools/release-notes.mjs --tag "$GITHUB_REF_NAME" \
             --signed="${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}" \
+            --ios-signed="${{ secrets.IOS_CERTIFICATE_BASE64 != '' && secrets.IOS_CERTIFICATE_PASSWORD != '' && secrets.IOS_PROVISIONING_PROFILE_BASE64 != '' && secrets.IOS_TEAM_ID != '' }}" \
             --platforms="${{ needs.gate.outputs.platforms }}" > notes.md
           for attempt in 1 2 3 4 5; do
             if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
@@ -330,6 +336,7 @@ jobs:
           cp "$DEB" "$ASSET"
           node tools/release-notes.mjs --tag "$GITHUB_REF_NAME" \
             --signed="${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}" \
+            --ios-signed="${{ secrets.IOS_CERTIFICATE_BASE64 != '' && secrets.IOS_CERTIFICATE_PASSWORD != '' && secrets.IOS_PROVISIONING_PROFILE_BASE64 != '' && secrets.IOS_TEAM_ID != '' }}" \
             --platforms="${{ needs.gate.outputs.platforms }}" > notes-linux.md
           for attempt in 1 2 3 4 5; do
             if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
@@ -347,7 +354,7 @@ jobs:
           exit 1
 
   ios:
-    name: iOS 未签名 IPA
+    name: iOS IPA
     needs: gate
     if: contains(needs.gate.outputs.platforms, 'ipa')
     runs-on: macos-latest
@@ -376,7 +383,47 @@ jobs:
           # 同上：只保留横屏方向（脚本找不到目标工程会直接报错，不会悄悄出个竖屏包）
           node tools/patch-mobile-orientation.mjs ios
 
-      - name: 不签名归档并打包成 ipa
+      # 配了下面 4 个 Secrets 就出已签名 IPA；没配就退回未签名 IPA（不会假装签名成功）：
+      #   IOS_CERTIFICATE_BASE64             Apple 开发者证书 .p12 的 base64
+      #   IOS_CERTIFICATE_PASSWORD           .p12 密码
+      #   IOS_PROVISIONING_PROFILE_BASE64    .mobileprovision 的 base64（Ad Hoc / Development）
+      #   IOS_TEAM_ID                        Apple Team ID
+      # 可选：IOS_SIGN_IDENTITY（默认 "Apple Development"）、IOS_EXPORT_METHOD（默认 development / ad-hoc）
+      - name: 还原 iOS 签名证书（配了 Secrets 才有）
+        id: ios_signing
+        env:
+          CERT_B64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
+          CERT_PW: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          PROFILE_B64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+        run: |
+          if [ -n "$CERT_B64" ] && [ -n "$CERT_PW" ] && [ -n "$PROFILE_B64" ] && [ -n "$TEAM_ID" ]; then
+            printf '%s' "$CERT_B64" | base64 -d > "$RUNNER_TEMP/hyw-cert.p12"
+            printf '%s' "$PROFILE_B64" | base64 -d > "$RUNNER_TEMP/hyw.mobileprovision"
+            KEYCHAIN_PW="$(openssl rand -hex 16)"
+            security create-keychain -p "$KEYCHAIN_PW" hyw-signing.keychain-db
+            security set-keychain-settings -lut 21600 hyw-signing.keychain-db
+            security unlock-keychain -p "$KEYCHAIN_PW" hyw-signing.keychain-db
+            security import "$RUNNER_TEMP/hyw-cert.p12" -k hyw-signing.keychain-db -P "$CERT_PW" -A -T /usr/bin/codesign
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PW" hyw-signing.keychain-db >/dev/null
+            security list-keychains -d user -s hyw-signing.keychain-db
+            mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+            cp "$RUNNER_TEMP/hyw.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/hyw.mobileprovision"
+            PROFILE_UUID=$(security cms -D -i "$RUNNER_TEMP/hyw.mobileprovision" | plutil -extract UUID raw -)
+            PROFILE_NAME=$(security cms -D -i "$RUNNER_TEMP/hyw.mobileprovision" | plutil -extract Name raw -)
+            {
+              echo "HYW_IOS_TEAM_ID=$TEAM_ID"
+              echo "HYW_IOS_PROFILE_UUID=$PROFILE_UUID"
+              echo "HYW_IOS_PROFILE_NAME=$PROFILE_NAME"
+            } >> "$GITHUB_ENV"
+            echo "want_ios_signing=1" >> "$GITHUB_OUTPUT"
+            echo "::notice::检测到 iOS 签名证书和描述文件（$PROFILE_NAME），这次打已签名 IPA"
+          else
+            echo "want_ios_signing=0" >> "$GITHUB_OUTPUT"
+            echo "::notice::没有配置 iOS 签名 Secrets（IOS_CERTIFICATE_BASE64 / IOS_CERTIFICATE_PASSWORD / IOS_PROVISIONING_PROFILE_BASE64 / IOS_TEAM_ID），这次打未签名 IPA"
+          fi
+
+      - name: 归档并打包 IPA
         shell: bash
         run: |
           set +e
@@ -387,11 +434,25 @@ jobs:
           workspace="$(pod --version 2>/dev/null || echo '未安装 CocoaPods')"
           echo "::notice::CocoaPods: $workspace"
 
-          xcodebuild "${TARGET[@]}" -scheme App -configuration Release -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -archivePath "$RUNNER_TEMP/App.xcarchive" \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            archive > "$RUNNER_TEMP/ios.log" 2>&1
+          if [ "${{ steps.ios_signing.outputs.want_ios_signing }}" = "1" ]; then
+            IDENTITY="${{ secrets.IOS_SIGN_IDENTITY }}"
+            if [ -z "$IDENTITY" ]; then IDENTITY="Apple Development"; fi
+            echo "::notice::签名身份：$IDENTITY，Team：$HYW_IOS_TEAM_ID"
+            xcodebuild "${TARGET[@]}" -scheme App -configuration Release -sdk iphoneos \
+              -destination 'generic/platform=iOS' \
+              -archivePath "$RUNNER_TEMP/App.xcarchive" \
+              CODE_SIGN_STYLE=Manual \
+              DEVELOPMENT_TEAM="$HYW_IOS_TEAM_ID" \
+              CODE_SIGN_IDENTITY="$IDENTITY" \
+              PROVISIONING_PROFILE_SPECIFIER="$HYW_IOS_PROFILE_NAME" \
+              archive > "$RUNNER_TEMP/ios.log" 2>&1
+          else
+            xcodebuild "${TARGET[@]}" -scheme App -configuration Release -sdk iphoneos \
+              -destination 'generic/platform=iOS' \
+              -archivePath "$RUNNER_TEMP/App.xcarchive" \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+              archive > "$RUNNER_TEMP/ios.log" 2>&1
+          fi
           status=$?
 
           if [ $status -ne 0 ]; then
@@ -406,16 +467,53 @@ jobs:
             exit $status
           fi
 
-          mkdir -p "$RUNNER_TEMP/Payload"
-          cp -R "$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app" "$RUNNER_TEMP/Payload/"
-          cd "$RUNNER_TEMP"
-          zip -qry hyw-unsigned.ipa Payload
-          ls -la hyw-unsigned.ipa
+          if [ "${{ steps.ios_signing.outputs.want_ios_signing }}" = "1" ]; then
+            METHOD="${{ secrets.IOS_EXPORT_METHOD }}"
+            if [ -z "$METHOD" ]; then METHOD="development"; fi
+            {
+              echo '<?xml version="1.0" encoding="UTF-8"?>'
+              echo '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
+              echo '<plist version="1.0"><dict>'
+              echo "  <key>method</key><string>${METHOD}</string>"
+              echo "  <key>teamID</key><string>${HYW_IOS_TEAM_ID}</string>"
+              echo "  <key>signingStyle</key><string>manual</string>"
+              echo "  <key>signingCertificate</key><string>${IDENTITY}</string>"
+              echo "  <key>provisioningProfiles</key><dict><key>com.crkfl.hyw</key><string>${HYW_IOS_PROFILE_NAME}</string></dict>"
+              echo "  <key>compileBitcode</key><false/>"
+              echo "  <key>stripSwiftSymbols</key><true/>"
+              echo '</dict></plist>'
+            } > "$RUNNER_TEMP/ExportOptions.plist"
+            rm -rf "$RUNNER_TEMP/export"
+            xcodebuild -exportArchive \
+              -archivePath "$RUNNER_TEMP/App.xcarchive" \
+              -exportPath "$RUNNER_TEMP/export" \
+              -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+              > "$RUNNER_TEMP/export.log" 2>&1
+            estatus=$?
+            if [ $estatus -ne 0 ]; then
+              {
+                echo "exportArchive 退出码 $estatus"
+                grep -iE "error:|error |fatal|No such|not found|requires|cannot|Unable" "$RUNNER_TEMP/export.log" | tail -12
+                echo "---- 日志尾部 ----"
+                tail -25 "$RUNNER_TEMP/export.log"
+              } | sed -e 's/%/%25/g' -e 's/\r//g' | awk '{printf "%s%%0A", $0}' | cut -c1-6000 > "$RUNNER_TEMP/anno.txt"
+              echo "::error::$(cat "$RUNNER_TEMP/anno.txt")"
+              exit $estatus
+            fi
+            cp "$RUNNER_TEMP/export/App.ipa" "$RUNNER_TEMP/hyw.ipa"
+            echo "::notice::已导出签名 IPA"
+          else
+            mkdir -p "$RUNNER_TEMP/Payload"
+            cp -R "$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app" "$RUNNER_TEMP/Payload/"
+            cd "$RUNNER_TEMP"
+            zip -qry hyw.ipa Payload
+          fi
+          ls -la "$RUNNER_TEMP/hyw.ipa"
 
       - uses: actions/upload-artifact@v4
         with:
           name: hyw-ios-ipa
-          path: ${{ runner.temp }}/hyw-unsigned.ipa
+          path: ${{ runner.temp }}/hyw.ipa
 
       # 和 Android 那条一样发进 Release：Artifacts 要登录才能下，Release 的附件不用
       # 两个 job 并行，Release 可能由对方创建 —— 所以用重试循环兜住这个竞态
@@ -426,11 +524,16 @@ jobs:
           HYW_PUBLIC_URL: https://crkflry.me
         run: |
           cd "$RUNNER_TEMP"
-          ASSET="hyw-${GITHUB_REF_NAME}-unsigned.ipa"
-          cp hyw-unsigned.ipa "$ASSET"
+          if [ "${{ steps.ios_signing.outputs.want_ios_signing }}" = "1" ]; then
+            ASSET="hyw-${GITHUB_REF_NAME}.ipa"
+          else
+            ASSET="hyw-${GITHUB_REF_NAME}-unsigned.ipa"
+          fi
+          cp hyw.ipa "$ASSET"
           # 脚本要写全路径：这一步 cd 到了 $RUNNER_TEMP，那儿不是仓库
           node "$GITHUB_WORKSPACE/tools/release-notes.mjs" --tag "$GITHUB_REF_NAME" \
             --signed="${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}" \
+            --ios-signed="${{ steps.ios_signing.outputs.want_ios_signing == '1' }}" \
             --platforms="${{ needs.gate.outputs.platforms }}" > notes-ios.md
           for attempt in 1 2 3 4 5; do
             # 注意要显式 --repo：这个 step 在 $RUNNER_TEMP 里跑，那儿不是 git 仓库，

@@ -5,6 +5,7 @@ import { parseChart } from './chart/parse';
 import { disposeLineTextures, loadLineTextures, type LineTextures } from './chart/textures';
 import type { Chart } from './chart/types';
 import { CALIBRATION_TAPS, LatencyCalibration } from './game/calibrate';
+import { Playfield } from './game/field';
 import { InputTracker } from './game/input';
 import { GOOD_ACCURACY_PERCENT, GRADE_LABEL, JUDGMENT, RANKS, type Grade } from './game/judgment';
 import {
@@ -117,6 +118,9 @@ let resultShown = false;
 let lastExitReason = '';
 
 const session = new PlaySession();
+/** 触屏「垂直判定」用的判定线几何；窗口尺寸 / 当前谱面变化时更新 */
+const field = new Playfield();
+session.field = field;
 
 /** 当前谱面时间：歌曲时间扣掉谱面自己的 offset */
 const chartSeconds = (): number => (chart ? clock.seconds - chart.meta.offset : 0);
@@ -203,7 +207,12 @@ function showScreen(next: Screen): void {
     calibration.cancel();
     $('calib-status').textContent = '校准已取消。';
   }
-  if (next === 'play') syncPauseUi();
+  if (next === 'play') {
+    // 别让隐藏的按钮 / 输入框留着焦点抢走键盘事件（比如设置页的输入框）
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== document.body) active.blur();
+    syncPauseUi();
+  }
   if (next === 'settings') refreshSettingsUi();
   if (next === 'account') refreshAccountUi();
   updateHome();
@@ -222,6 +231,7 @@ function openSettings(from: Screen): void {
 function leavePlay(reason: string): void {
   lastExitReason = reason;
   paused = false;
+  input.reset();
   console.info(`[hyw] 离开游玩画面：${reason}`);
   showScreen('home');
 }
@@ -248,6 +258,7 @@ function updateLayout(): void {
     Math.round((window.innerWidth - window.innerHeight * playfieldAspect) / 2),
   );
   document.documentElement.style.setProperty('--scene-bar', `${bar}px`);
+  field.setViewport(window.innerWidth, window.innerHeight);
 
   const placement = bar >= MIN_BAR_FOR_INFO ? 'bar' : 'overlay';
   if (infoEl.dataset.placement !== placement) infoEl.dataset.placement = placement;
@@ -491,6 +502,7 @@ async function prepareChartBuffer(
   chartName = sourceName;
   renderer.setChart(parsed, textures);
   session.setChart(parsed);
+  field.setChart(parsed);
 
   clock.stop();
   input.reset();
@@ -578,10 +590,40 @@ async function startPlaying(): Promise<void> {
   showScreen('play');
   restartSession();
   clock.seek(0);
-  void clock.resume().then(() => {
-    clock.play(0);
-    syncPauseUi();
+  // 先把音源排上再请求 resume：即使 AudioContext 还没恢复（或 resume 失败），
+  // 也不会像以前那样卡在“已经进入游玩画面但时间不走”的状态
+  clock.play(0);
+  syncPauseUi();
+  requestAudioResume();
+}
+
+/**
+ * 请求恢复 AudioContext，并处理失败 / 一直起不来的情况。
+ *
+ * 旧写法把 clock.play() 放在 resume().then 里：某些设备 / WebView 连续玩几局或切后台之后
+ * resume() 可能 reject 或一直 pending，于是画面停在游玩界面、时间不走，看起来就是「打不了了」。
+ */
+function requestAudioResume(): void {
+  void clock.resume().catch((err) => {
+    console.warn('[hyw] 音频上下文恢复失败：', err);
+    const reason = err instanceof Error ? err.message : String(err);
+    setStatus(`音频启动失败：${reason}`, 'error', 5000);
+    if (screen === 'play' && clock.isPlaying && !resultShown) pauseGame();
   });
+
+  // 兜底：1.5 秒后音频上下文还没跑起来，就退回暂停界面，让玩家点「继续」再试一次
+  window.setTimeout(() => {
+    if (
+      screen === 'play' &&
+      clock.isPlaying &&
+      !resultShown &&
+      !paused &&
+      clock.context.state !== 'running'
+    ) {
+      setStatus('音频还没启动，点了「继续」再试一次', 'error', 5000);
+      pauseGame();
+    }
+  }, 1500);
 }
 
 /** 调试用：载入一张谱面并直接从开头开打 */
@@ -617,7 +659,6 @@ function updatePlayLabels(): void {
 function renderGameHud(force = false): void {
   const hud = $('hud');
   const comboEl = $('combo');
-  const autoEl = $('combo-auto');
   const judgeEl = $('judge-text');
   const inPlay = chart !== null && screen === 'play' && clock.isPlaying === true;
   if (!inPlay) {
@@ -629,8 +670,6 @@ function renderGameHud(force = false): void {
 
   const s = session.stats;
   const auto = !playMode;
-  comboEl.dataset.auto = auto ? '1' : '0';
-  autoEl.hidden = !auto;
 
   if (auto) {
     // 演示模式（Auto Play）：不显示分数 HUD，但保留连击和判定文字
@@ -678,6 +717,7 @@ function renderGameHud(force = false): void {
   if (comboEl.dataset.idle !== idleValue) comboEl.dataset.idle = idleValue;
 
   // 判定文字：游玩和 Auto Play 都显示（Auto Play 每次命中都会闪 Perfect）
+  // 演示模式不再显示 Auto Play 字样，连击位置直接显示连击数
   const age = chartSeconds() - session.lastGradeAt;
   const label =
     session.lastGrade !== null && age >= 0 && age < 0.45 ? GRADE_LABEL[session.lastGrade] : '';
@@ -714,6 +754,8 @@ let paused = false;
 function pauseGame(): void {
   if (!chart || !clock.isPlaying) return;
   clock.pause();
+  // 暂停时把残留的触点 / 按键清掉，继续之后不会凭空按住长条或误判 Drag
+  input.reset();
   paused = true;
   $('pause-note').textContent = `${chart.meta.name} · ${chart.meta.level}`;
   syncPauseUi();
@@ -725,17 +767,60 @@ async function resumeGame(): Promise<void> {
   if (!chart) return;
   paused = false;
   $('pause-overlay').hidden = true;
-  await clock.resume();
   const end = songEndSeconds();
   if (clock.seconds >= end - 0.05) {
     // 打完之后再按继续就从头来
     clock.seek(0);
     restartSession();
   }
+  // 和 startPlaying 一样：先排音源，再异步恢复音频上下文
   clock.play();
   syncPauseUi();
   updateChartInfo();
   renderGameHud(true);
+  requestAudioResume();
+}
+
+/**
+ * 手机切后台 / 最小化时自动暂停，回到前台后保持暂停界面。
+ * 不这样做的话 WebView 会冻结 rAF / AudioContext，回来后时间轴已跳走并卡死。
+ */
+function suspendForBackground(): void {
+  // 后台可能收不到 pointercancel，把残留触点清掉，回来不会一直当作手指按着
+  input.reset();
+  if (screen !== 'play' || resultShown) return;
+  if (clock.isPlaying) {
+    pauseGame();
+    return;
+  }
+  if (!paused) {
+    paused = true;
+    $('pause-note').textContent = chart ? `${chart.meta.name} · ${chart.meta.level}` : '';
+    syncPauseUi();
+    renderGameHud(true);
+  }
+}
+
+function syncAfterForeground(): void {
+  if (screen === 'play' && paused && !resultShown) {
+    $('pause-note').textContent = chart ? `${chart.meta.name} · ${chart.meta.level}` : '';
+    syncPauseUi();
+    updateChartInfo();
+    renderGameHud(true);
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) suspendForBackground();
+  else syncAfterForeground();
+});
+window.addEventListener('pagehide', suspendForBackground);
+window.addEventListener('pageshow', syncAfterForeground);
+if (mobileApp) {
+  window.addEventListener('blur', () => {
+    if (screen === 'play' && clock.isPlaying) suspendForBackground();
+  });
+  window.addEventListener('focus', syncAfterForeground);
 }
 
 // —————————————— 结算 ——————————————
@@ -744,6 +829,7 @@ function finishSong(): void {
   if (!chart || resultShown) return;
   resultShown = true;
   clock.pause();
+  input.reset();
   syncPauseUi();
 
   const s = session.stats;
@@ -1085,7 +1171,6 @@ function paintUpdateUi(state: UpdateState): void {
 
   let text = '';
   let bannerText = '';
-  let busy = false;
   let showInstall = false;
   let installLabel = '立即更新';
 
@@ -1095,7 +1180,6 @@ function paintUpdateUi(state: UpdateState): void {
       break;
     case 'checking':
       text = `当前版本 ${version} · 正在检查更新…`;
-      busy = true;
       break;
     case 'up-to-date':
       text = `当前已是最新版本 ${version}`;
@@ -1103,13 +1187,11 @@ function paintUpdateUi(state: UpdateState): void {
     case 'available':
       text = latest ? `发现新版本 ${latest}，正在准备下载…` : '发现新版本，正在准备下载…';
       bannerText = latest ? `发现新版本 ${latest}` : '发现新版本';
-      busy = true;
       break;
     case 'downloading': {
       const pct = state.progress !== null ? ` ${state.progress}%` : '';
       text = `当前版本 ${version} · 正在下载 ${latest}${pct}`;
       bannerText = `正在下载 ${latest}${pct}…`;
-      busy = true;
       break;
     }
     case 'ready':
@@ -1124,7 +1206,8 @@ function paintUpdateUi(state: UpdateState): void {
   }
 
   statusEl.textContent = text;
-  checkBtn.disabled = busy;
+  // 检查中也可以再点：updater 会复用同一个检查 Promise，手动点也能拿到结果反馈
+  checkBtn.disabled = false;
   checkBtn.hidden = state.status === 'downloading' || state.status === 'available';
   installBtn.hidden = !showInstall;
   installBtn.disabled = !state.canInstall;
@@ -1156,7 +1239,18 @@ async function initUpdater(): Promise<void> {
 
   const doCheck = async (): Promise<void> => {
     try {
-      paintUpdateUi(await bridge.check());
+      const state = await bridge.check();
+      paintUpdateUi(state);
+      // 手动点了按钮就一定要给出明确反馈（哪怕结果还是“已是最新版本”）
+      if (state.status === 'up-to-date') {
+        setStatus(`检查完成：当前已是最新版本 v${state.current}`, 'info', 2600);
+      } else if (state.status === 'error') {
+        setStatus(`检查更新失败：${state.error ?? '未知错误'}`, 'error', 4500);
+      } else if (state.status === 'ready') {
+        setStatus(`新版本 ${state.latest ?? ''} 已下载，可以点「立即更新」`, 'info', 3000);
+      } else if (state.hasUpdate) {
+        setStatus(`发现新版本 ${state.latest ?? ''}，正在后台下载…`, 'info', 3000);
+      }
     } catch (err) {
       setStatus(`检查更新失败：${err instanceof Error ? err.message : String(err)}`, 'error', 4000);
     }
@@ -1597,7 +1691,6 @@ $('pause-restart').addEventListener('click', () => {
   clock.seek(0);
   void resumeGame();
 });
-$('pause-settings').addEventListener('click', () => openSettings('play'));
 $('pause-home').addEventListener('click', () => {
   $('pause-overlay').hidden = true;
   leavePlay('暂停菜单里点了返回主菜单');
@@ -1622,15 +1715,18 @@ function fillTutorial(): void {
   $('tut-tail').textContent = String(JUDGMENT.holdTail);
   const flickRule =
     platform === 'mobile'
-      ? 'Flick 到判定线时需要朝任意方向划一下才会命中（点一下不算）。'
+      ? 'Flick 到判定线时要在音符的判定带里朝任意方向划一下才会命中（点一下不算）。'
       : platform === 'desktop'
-        ? 'Flick 和 Drag 一样：到判定线时按住鼠标左键、触屏或任意字母键就自动 Perfect，不需要划。'
-        : 'Flick 可以朝任意方向划一下，也可以像 Drag 一样到判定线时按住（手指 / 鼠标 / 键盘均可）自动 Perfect。';
+        ? 'Flick 和 Drag 一样：到判定线时按住鼠标左键、任意字母键，或在音符判定带里按住触屏，就自动 Perfect，不需要划。'
+        : 'Flick 可以朝任意方向划一下，也可以像 Drag 一样到判定线时按住自动 Perfect（两种都行）；触屏操作同样要落在音符的判定带里。';
   $('tut-judge').textContent =
-    `Tap / Flick / Hold 头部的时机误差在 ±${JUDGMENT.perfect} 秒内是 Perfect，±${JUDGMENT.good} 秒内是 Good，再晚就算 Miss。` +
+    `Tap / Hold 头部的时机误差在 ±${JUDGMENT.perfect} 秒内是 Perfect，±${JUDGMENT.good} 秒内是 Good，再晚就算 Miss；` +
+    `Flick 和 Drag 没有 Good 档，在 ±${JUDGMENT.good} 秒窗口内判上就是 Perfect（金色）。` +
     `Hold 要在头部按下，按到尾巴附近：末尾 ${JUDGMENT.holdTail} 秒内提前松手也算通过，` +
     `中途松手有 ${JUDGMENT.holdGrace} 秒宽限，超过就断成 Miss。` +
-    'Drag 到判定线时只要有手指 / 按键按着就自动 Perfect（不会提前判掉）；' +
+    `触屏采用 Phigros 的垂直判定：触点要落在音符沿判定线方向的判定带里（半宽 ${JUDGMENT.touchBandHalf}，` +
+    '随判定线移动 / 旋转），垂直于判定线的方向不限；鼠标 / 键盘没有落点，仍是全屏判定。' +
+    'Drag 到判定线时判定带上有手指 / 按键按着就自动 Perfect（不会提前判掉）；' +
     flickRule +
     (platform === 'mobile'
       ? ''
@@ -1660,6 +1756,10 @@ function applyPlatformHints(): void {
     // 手机 App 没有拖放和键盘，首页 / 导入页文案只留触屏操作
     $('import-note').textContent = '选择 .pez 文件，会存进谱面库';
     $('drop-title').innerHTML = '选择 <code>.pez</code> 文件';
+    $('tut-flick-desc').textContent =
+      '粉色带白尖角。到判定线时在音符的判定带里朝任意方向划一下（点一下不算）。';
+    $('tut-pointer-row').innerHTML =
+      '<td>触屏</td><td>手指落在音符沿判定线方向的判定带里：点一下 = Tap；按住不放 = Hold；在判定带里朝任意方向划一下 = Flick。判定带会跟着判定线移动 / 旋转，垂直于判定线的方向不限。</td>';
     return;
   }
 
@@ -1669,14 +1769,14 @@ function applyPlatformHints(): void {
 
   if (platform === 'desktop') {
     $('tut-flick-desc').textContent =
-      '粉色带白尖角。和 Drag 一样：到判定线时按住鼠标左键、触屏或任意字母键就自动 Perfect，不需要划。';
+      '粉色带白尖角。鼠标 / 键盘和 Drag 一样：到判定线时按住就自动 Perfect，不需要划；触屏则在音符的判定带里任意方向划一下。';
     $('tut-pointer-row').innerHTML =
-      '<td>鼠标左键 / 触屏</td><td>点画面任意位置 = Tap；按住不放 = Hold；到判定线时按住即可打 Flick（和 Drag 一样）。鼠标右键不会触发判定。</td>';
+      '<td>鼠标左键 / 触屏</td><td>鼠标是全屏判定：点画面任意位置 = Tap，按住不放 = Hold，到判定线时按住即可打 Flick（和 Drag 一样）。触屏是垂直判定：手指要落在音符沿判定线方向的判定带里。鼠标右键不会触发判定。</td>';
   } else {
     $('tut-flick-desc').textContent =
-      '粉色带白尖角。可以朝任意方向划一下，也可以像 Drag 一样到判定线时按住自动 Perfect（两种都行）。';
+      '粉色带白尖角。可以朝任意方向划一下，也可以像 Drag 一样到判定线时按住自动 Perfect（两种都行）；触屏操作要落在音符的判定带里。';
     $('tut-pointer-row').innerHTML =
-      '<td>鼠标左键 / 触屏</td><td>点画面任意位置 = Tap；按住不放 = Hold；按住后拖动超过一小段 = Flick（网页版也可以像 Drag 一样按住等判定线）。鼠标右键不会触发判定。</td>';
+      '<td>鼠标左键 / 触屏</td><td>鼠标 / 键盘是全屏判定：点任意位置 = Tap，按住不放 = Hold，按住后拖动超过一小段 = Flick（也可以像 Drag 一样按住等判定线）。触屏是垂直判定：手指要落在音符沿判定线方向的判定带里，在带里任意方向滑动 = Flick。鼠标右键不会触发判定。</td>';
   }
 
   if (!input.fullKeyboard) return;
@@ -1705,6 +1805,14 @@ document.body.addEventListener('drop', (event) => {
   $('drop-zone').classList.remove('hot');
   const file = event.dataTransfer?.files?.[0];
   if (file) void importChartFile(file);
+});
+
+// 游玩时禁止页面手势 / 滚动 / 下拉刷新：手机浏览器把触摸当成拖动会触发 pointercancel，导致漏判
+document.addEventListener('touchmove', (event) => {
+  if (screen === 'play') event.preventDefault();
+}, { passive: false });
+document.addEventListener('gesturestart', (event) => {
+  if (screen === 'play') event.preventDefault();
 });
 
 window.addEventListener('keydown', (event) => {
@@ -1749,7 +1857,7 @@ app.ticker.add(() => {
   if (clock.isPlaying) {
     if (playMode) {
       for (const event of input.poll()) session.handleInput(event);
-      session.update(seconds, input.pointersDown, input.keysDown);
+      session.update(seconds, input.pointersDown, input.keysDown, input.frameTouches());
     } else {
       // 演示模式（Auto Play）：忽略输入，由 session.update 自动把音符判成 Perfect
       input.poll();
@@ -1825,6 +1933,7 @@ declare global {
       readonly clock: SongClock;
       readonly session: PlaySession;
       readonly input: InputTracker;
+      readonly field: Playfield;
       readonly calibration: LatencyCalibration;
     };
   }
@@ -1956,6 +2065,7 @@ window.hyw = {
   clock,
   session,
   input,
+  field,
   calibration,
 };
 

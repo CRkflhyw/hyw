@@ -25,6 +25,13 @@ if (process.env.HYW_SMOKE === '1') {
 }
 
 /**
+ * 只允许一个实例：重复双击图标时把已有窗口提到前面，而不是再开一个抢
+ * userData / 缓存 / 8090 端口的窗口（多个实例同时跑会把缓存和本地服务搅乱）。
+ */
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+let mainWindow = null;
+
+/**
  * 上次的窗口尺寸记在这儿（Electron 自己的 userData 目录，不是网页的 localStorage）——
  * 这样下次开窗口直接就是那个尺寸，不会先按默认大小闪一下再改。
  * 设置页里的「分辨率」就是改它。
@@ -283,6 +290,10 @@ async function main() {
       backgroundThrottling: false,
     },
   });
+  mainWindow = win;
+  win.on('closed', () => {
+    if (mainWindow === win) mainWindow = null;
+  });
   Menu.setApplicationMenu(null);
 
   // 页面里的外链（比如首页的 GitHub 按钮）交给系统浏览器打开，不在应用里新开窗口
@@ -513,20 +524,31 @@ async function main() {
   }
 }
 
-app.whenReady().then(() => {
-  protocol.handle('app', (request) => {
-    try {
-      const file = fileFor(request.url) ?? importedChartFile(request.url);
-      if (!file) return new Response('400', { status: 400 });
-      return net.fetch(pathToFileURL(file).toString());
-    } catch {
-      return new Response('400', { status: 400 });
-    }
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    if (!mainWindow.isVisible()) mainWindow.show();
+    mainWindow.focus();
   });
-  main().catch((error) => {
-    console.error(error);
-    app.exit(1);
-  });
-});
 
-app.on('window-all-closed', () => app.quit());
+  app.whenReady().then(() => {
+    protocol.handle('app', (request) => {
+      try {
+        const file = fileFor(request.url) ?? importedChartFile(request.url);
+        if (!file) return new Response('400', { status: 400 });
+        return net.fetch(pathToFileURL(file).toString());
+      } catch {
+        return new Response('400', { status: 400 });
+      }
+    });
+    main().catch((error) => {
+      console.error(error);
+      app.exit(1);
+    });
+  });
+
+  app.on('window-all-closed', () => app.quit());
+}

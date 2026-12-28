@@ -33,6 +33,7 @@ function setupUpdater({ app, win, net, shell, ipcMain }) {
   };
 
   let activeDownload = null;
+  let activeCheck = null;
 
   function broadcast() {
     if (!win || win.isDestroyed()) return;
@@ -183,8 +184,9 @@ function setupUpdater({ app, win, net, shell, ipcMain }) {
     return activeDownload;
   }
 
-  async function checkForUpdates() {
-    if (state.status === 'checking' || state.status === 'downloading') return { ...state };
+  async function runCheck() {
+    // 正在下载时不要重新检查，免得把下载状态冲掉
+    if (state.status === 'downloading') return { ...state };
 
     state.status = 'checking';
     state.error = null;
@@ -252,6 +254,18 @@ function setupUpdater({ app, win, net, shell, ipcMain }) {
       broadcast();
       return { ...state };
     }
+  }
+
+  /**
+   * 检查更新。正在检查时复用同一个 Promise：
+   * 自动检查和手动点按钮撞在一起时，手动那一下也能等到结果并给出反馈。
+   */
+  function checkForUpdates() {
+    if (activeCheck) return activeCheck;
+    activeCheck = runCheck().finally(() => {
+      activeCheck = null;
+    });
+    return activeCheck;
   }
 
   async function installUpdate() {

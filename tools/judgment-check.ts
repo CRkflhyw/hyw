@@ -8,7 +8,9 @@
  */
 
 import { parseChart } from '../src/chart/parse';
-import type { ChartDataRPE } from '../src/chart/types';
+import type { Chart, ChartDataRPE } from '../src/chart/types';
+import { Playfield } from '../src/game/field';
+import type { FrameTouches } from '../src/game/input';
 import { Grade } from '../src/game/judgment';
 import { PlaySession } from '../src/game/session';
 
@@ -224,6 +226,29 @@ console.log('\n=== Flick：电脑端 / 手机端 / 网页端 ===');
   s6.handleInput({ seconds: 3.98, kind: 'down', x: 0, y: 0 });
   s6.handleInput({ seconds: 4.0, kind: 'flick', x: 40, y: 0 });
   check('自动模式下滑动也能命中 Flick', { judged: s6.stats.judged, perfect: s6.stats.perfect }, { judged: 4, perfect: 1 });
+
+  // Flick / Drag 没有 Good 档：在 Good 窗口里命中也是 Perfect（不会爆蓝）
+  for (const [label, flickAt] of [
+    ['Flick 晚 100ms 命中（Good 窗口内）→ 仍是 Perfect', 4.1],
+    ['Flick 早 100ms 命中（Good 窗口内）→ 仍是 Perfect', 3.9],
+  ] as const) {
+    const s7 = new PlaySession();
+    s7.flickAuto = false;
+    s7.setChart(chart);
+    advance(s7, 0, 3.3);
+    s7.handleInput({ seconds: 3.98, kind: 'down', x: 0, y: 0 });
+    s7.handleInput({ seconds: flickAt, kind: 'flick', x: 40, y: 0 });
+    check(label, { perfect: s7.stats.perfect, good: s7.stats.good }, { perfect: 1, good: 0 });
+  }
+  {
+    const s8 = new PlaySession();
+    s8.flickAuto = false;
+    s8.setChart(chart);
+    advance(s8, 0, 3.3);
+    s8.handleInput({ seconds: 4.17, kind: 'down', x: 0, y: 0 });
+    s8.handleInput({ seconds: 4.17, kind: 'flick', x: 40, y: 0 });
+    check('Flick 超出 Good 窗口仍然不命中', { perfect: s8.stats.perfect, good: s8.stats.good }, { perfect: 0, good: 0 });
+  }
 }
 
 console.log('\n=== Auto Play（演示模式，不计成绩由主程序负责） ===');
@@ -411,6 +436,290 @@ console.log('\n=== 长按 ===');
     { perfect: s.stats.perfect, combo: s.stats.combo, miss: s.stats.miss },
     { perfect: 2, combo: 2, miss: 0 },
   );
+}
+
+console.log('\n=== 触屏垂直判定（判定带随判定线移动 / 旋转） ===');
+{
+  // 1000×600 视口：scale = 600/900 = 2/3，屏幕中心 (500, 300) 对应判定线局部 (0, 0)
+  // 判定带半宽 150 RPE = 屏幕 100px：x=500 在带内，x=650（局部 225）在带外
+  const makeField = (s: PlaySession, c: Chart) => {
+    const field = new Playfield();
+    field.setChart(c);
+    field.setViewport(1000, 600);
+    s.field = field;
+  };
+  const touchFrame = (over: Partial<FrameTouches> = {}): FrameTouches => ({
+    active: [],
+    samples: [],
+    fullscreenDown: 0,
+    fullscreenSpans: [],
+    ...over,
+  });
+
+  const bandChart = parseChart(makeChart([tap(1), { ...tap(2), positionX: 300 }]));
+  const make = () => {
+    const s = new PlaySession();
+    s.flickAuto = false;
+    s.setChart(bandChart);
+    makeField(s, bandChart);
+    return s;
+  };
+  {
+    const s = make();
+    s.handleInput({ seconds: 1.0, kind: 'down', x: 500, y: 80, touch: true });
+    check('触屏：落在判定带里（同一条垂直带，远处 y 也算）→ Perfect', s.stats.perfect, 1);
+  }
+  {
+    const s = make();
+    s.handleInput({ seconds: 1.0, kind: 'down', x: 650, y: 300, touch: true });
+    check('触屏：判定带外 → 不判定', s.stats.judged, 0);
+  }
+  {
+    const s = make();
+    s.handleInput({ seconds: 1.0, kind: 'down', x: 650, y: 300 });
+    check('鼠标 / 键盘仍是全屏判定：带外也命中', s.stats.perfect, 1);
+  }
+  {
+    const two = parseChart(makeChart([tap(1), { ...tap(1), positionX: 300 }]));
+    const s = new PlaySession();
+    s.flickAuto = false;
+    s.setChart(two);
+    makeField(s, two);
+    s.handleInput({ seconds: 1.0, kind: 'down', x: 700, y: 300, touch: true });
+    const hit300 = s.judgeNotes.find((jn) => jn.note.positionX === 300)?.resolved === true;
+    const hit0 = s.judgeNotes.find((jn) => jn.note.positionX === 0)?.resolved === true;
+    check(
+      '触屏：同刻两个音符都在带里时按二维距离挑最近的',
+      { hit300, hit0 },
+      { hit300: true, hit0: false },
+    );
+  }
+  {
+    const th = parseChart(makeChart([tap(1), { ...tap(1), type: 2, endTime: [2, 0, 1] }]));
+    const s = new PlaySession();
+    s.flickAuto = false;
+    s.setChart(th);
+    makeField(s, th);
+    s.handleInput({ seconds: 1.0, kind: 'down', x: 500, y: 300, touch: true });
+    const tapHit = s.judgeNotes.find((jn) => jn.note.type === 1)?.resolved === true;
+    const holdHit = s.judgeNotes.find((jn) => jn.note.type === 2)?.holding === true;
+    check(
+      '触屏：判定带里同时有 Tap 和 Hold 头 → 先判 Tap',
+      { tapHit, holdHit },
+      { tapHit: true, holdHit: false },
+    );
+  }
+  {
+    // 判定线旋转 90°：判定带沿屏幕纵向，横向再远也不受限制
+    const raw = makeChart([tap(1)]);
+    raw.judgeLineList[0].eventLayers![0]!.rotateEvents = [
+      { startTime: [0, 0, 1], endTime: [0, 0, 1], start: 90, end: 90 },
+    ];
+    const rotated = parseChart(raw);
+    const s = new PlaySession();
+    s.flickAuto = false;
+    s.setChart(rotated);
+    makeField(s, rotated);
+    s.handleInput({ seconds: 1.0, kind: 'down', x: 900, y: 300, touch: true });
+    check('旋转 90° 的判定线：判定带跟着转，垂直于线的方向不限', s.stats.perfect, 1);
+
+    const s2 = new PlaySession();
+    s2.flickAuto = false;
+    s2.setChart(rotated);
+    makeField(s2, rotated);
+    s2.handleInput({ seconds: 1.0, kind: 'down', x: 500, y: 100, touch: true });
+    check('旋转 90° 的判定线：沿判定线方向超出带宽 → 不判定', s2.stats.judged, 0);
+  }
+
+  console.log('\n=== Drag / 长按：垂直判定带 + 帧间采样补判 ===');
+  {
+    const dragChart = parseChart(makeChart([{ ...tap(3), type: 4 }]));
+    const makeDrag = () => {
+      const s = new PlaySession();
+      s.flickAuto = false;
+      s.setChart(dragChart);
+      makeField(s, dragChart);
+      return s;
+    };
+    {
+      const s = makeDrag();
+      s.update(
+        3.08,
+        1,
+        0,
+        touchFrame({
+          active: [{ pointerId: 1, x: 500, y: 300, downSeconds: 2.9 }],
+          samples: [
+            { pointerId: 1, seconds: 2.9, x: 500, y: 300 },
+            { pointerId: 1, seconds: 3.08, x: 500, y: 300 },
+          ],
+        }),
+      );
+      check(
+        'Drag：判定带里有触点 → Perfect',
+        { perfect: s.stats.perfect, miss: s.stats.miss },
+        { perfect: 1, miss: 0 },
+      );
+    }
+    {
+      const s = makeDrag();
+      s.update(
+        3.2,
+        1,
+        0,
+        touchFrame({
+          active: [{ pointerId: 1, x: 650, y: 300, downSeconds: 2.9 }],
+          samples: [
+            { pointerId: 1, seconds: 2.9, x: 650, y: 300 },
+            { pointerId: 1, seconds: 3.08, x: 650, y: 300 },
+          ],
+        }),
+      );
+      check('Drag：触点在判定带外按着 → Miss', s.stats.miss, 1);
+    }
+    {
+      const s = makeDrag();
+      s.update(
+        2.9,
+        1,
+        0,
+        touchFrame({ active: [{ pointerId: 1, x: 500, y: 300, downSeconds: 2.8 }] }),
+      );
+      check('Drag：没到判定线之前不会被提前判掉', s.stats.judged, 0);
+      s.update(
+        3.02,
+        1,
+        0,
+        touchFrame({ active: [{ pointerId: 1, x: 500, y: 300, downSeconds: 2.8 }] }),
+      );
+      check('Drag：到判定线后才判 Perfect', s.stats.perfect, 1);
+    }
+    {
+      const s = makeDrag();
+      // 快速点一下整个发生在两帧之间，帧跑到 3.2（窗口都过去了）才处理
+      s.update(
+        3.2,
+        0,
+        0,
+        touchFrame({
+          samples: [
+            { pointerId: 2, seconds: 2.99, x: 500, y: 80 },
+            { pointerId: 2, seconds: 3.01, x: 500, y: 80 },
+          ],
+        }),
+      );
+      check(
+        'Drag：判定带内快速点按落在帧间 → 用采样补判 Perfect',
+        { perfect: s.stats.perfect, miss: s.stats.miss },
+        { perfect: 1, miss: 0 },
+      );
+    }
+    {
+      const s = makeDrag();
+      s.update(
+        3.3,
+        0,
+        0,
+        touchFrame({
+          samples: [
+            { pointerId: 3, seconds: 2.5, x: 500, y: 300 },
+            { pointerId: 3, seconds: 3.2, x: 500, y: 300 },
+          ],
+        }),
+      );
+      check('Drag：手指一直按着、掉帧跨过整个窗口也能补判', s.stats.perfect, 1);
+    }
+    {
+      const s = makeDrag();
+      s.update(3.2, 0, 0, touchFrame({ fullscreenSpans: [{ down: 2.99, up: 3.01 }] }));
+      check('鼠标 / 键盘全屏判定：帧间快速点击也能补判 Drag', s.stats.perfect, 1);
+    }
+  }
+  {
+    const holdChart = parseChart(makeChart([{ ...tap(1), type: 2, endTime: [2, 0, 1] }]));
+    const makeHold = () => {
+      const s = new PlaySession();
+      s.flickAuto = false;
+      s.setChart(holdChart);
+      makeField(s, holdChart);
+      return s;
+    };
+    {
+      const s = makeHold();
+      s.handleInput({ seconds: 1.0, kind: 'down', x: 500, y: 300, touch: true });
+      const frame = touchFrame({
+        active: [{ pointerId: 1, x: 500, y: 300, downSeconds: 1.0 }],
+      });
+      for (let t = 1.02; t < 1.99; t += 0.04) s.update(t, 1, 0, frame);
+      s.update(2.05, 0, 0, touchFrame());
+      check(
+        'Hold：触点在判定带里一直按着 → 尾巴结算 Perfect',
+        { perfect: s.stats.perfect, miss: s.stats.miss },
+        { perfect: 1, miss: 0 },
+      );
+    }
+    {
+      const s = makeHold();
+      s.handleInput({ seconds: 1.0, kind: 'down', x: 500, y: 300, touch: true });
+      const frame = touchFrame({
+        active: [{ pointerId: 1, x: 650, y: 300, downSeconds: 1.0 }],
+      });
+      for (let t = 1.02; t < 1.5; t += 0.04) s.update(t, 1, 0, frame);
+      check('Hold：手指移出判定带超过宽限 → 断成 Miss', s.stats.miss, 1);
+    }
+    {
+      const s = makeHold();
+      s.handleInput({ seconds: 1.0, kind: 'down', x: 650, y: 300, touch: true });
+      check('Hold：头部在判定带外按下 → 不判定', s.stats.judged, 0);
+    }
+  }
+  {
+    const flickChart = parseChart(makeChart([{ ...tap(1), type: 3 }]));
+    const makeFlick = () => {
+      const s = new PlaySession();
+      s.flickAuto = false;
+      s.setChart(flickChart);
+      makeField(s, flickChart);
+      return s;
+    };
+    {
+      const s = makeFlick();
+      s.handleInput({ seconds: 1.0, kind: 'down', x: 500, y: 300, touch: true });
+      check('触屏 Flick：判定带里只点一下不算', s.stats.judged, 0);
+    }
+    {
+      const s = makeFlick();
+      s.handleInput({ seconds: 1.0, kind: 'flick', x: 650, y: 300, touch: true });
+      check('触屏 Flick：判定带外滑动不命中', s.stats.judged, 0);
+    }
+    {
+      const s = makeFlick();
+      s.handleInput({ seconds: 1.0, kind: 'flick', x: 500, y: 80, touch: true });
+      check('触屏 Flick：判定带内任意方向滑动 → Perfect', s.stats.perfect, 1);
+    }
+    {
+      const s = makeFlick();
+      s.handleInput({ seconds: 1.1, kind: 'flick', x: 500, y: 80, touch: true });
+      check(
+        '触屏 Flick：Good 窗口内晚 100ms 命中 → 仍是 Perfect（不爆蓝）',
+        { perfect: s.stats.perfect, good: s.stats.good },
+        { perfect: 1, good: 0 },
+      );
+    }
+    {
+      const s = makeFlick();
+      s.flickAuto = true;
+      s.setChart(flickChart);
+      makeField(s, flickChart);
+      s.update(
+        1.05,
+        1,
+        0,
+        touchFrame({ active: [{ pointerId: 1, x: 500, y: 300, downSeconds: 0.95 }] }),
+      );
+      check('网页触屏：Flick 也能像 Drag 一样在判定带里按住自动 Perfect', s.stats.perfect, 1);
+    }
+  }
 }
 
 console.log('\n=== 计分 ===');
