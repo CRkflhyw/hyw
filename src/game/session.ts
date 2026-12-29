@@ -28,6 +28,8 @@ export interface NoteRuntime {
   readonly grade: Grade;
   /** 判定发生的时刻，渲染层用它来播打击特效 */
   readonly resolvedAt: number;
+  /** 音符本身的判定时刻；提前命中的 Flick 会留到这个时候再消失 / 播特效 */
+  readonly hitSeconds: number;
   /** 长按头部已命中、正在按住 */
   readonly holding: boolean;
   /** 长按中途断了 */
@@ -283,9 +285,16 @@ export class PlaySession {
     for (const touch of frame.active) {
       activeIds.add(touch.pointerId);
       if (touch.downSeconds > checkEnd) continue;
-      // 帧已经过了窗口时按窗口末尾的判定线姿态来算，避免帧晚到导致判定线已经移走
-      const poseSeconds = seconds <= windowEnd ? seconds : windowEnd;
-      if (this.touchInBandAt(jn, poseSeconds, touch.x, touch.y)) return true;
+      // 帧还在窗口内：看当前位置；如果手指在窗口开始前就按着，
+      // 判定线可能在这帧之前扫过手指，窗口开头 / 中点也要补查一次
+      if (seconds <= windowEnd) {
+        if (this.touchInBandAt(jn, seconds, touch.x, touch.y)) return true;
+        if (touch.downSeconds <= windowStart) {
+          const mid = (windowStart + windowEnd) / 2;
+          if (this.touchInBandAt(jn, windowStart, touch.x, touch.y)) return true;
+          if (this.touchInBandAt(jn, mid, touch.x, touch.y)) return true;
+        }
+      }
     }
 
     const insideIds = new Set<number>();
@@ -297,7 +306,8 @@ export class PlaySession {
     }
 
     // 掉帧跨过整个窗口、手指在这段时间里没动过（窗口内没有采样）：
-    // 用窗口前最后一次采样位置，按窗口开始时的判定线姿态判断
+    // 用窗口前最后一次采样位置，在窗口开头 / 中点 / 末尾各判断一次——
+    // 判定线在移动时，可能在中途才扫过这根手指
     const before = new Map<number, TouchSample>();
     for (const sample of frame.samples) {
       if (sample.seconds < windowStart) before.set(sample.pointerId, sample);
@@ -313,7 +323,15 @@ export class PlaySession {
           }
         }
       }
-      if (covers && this.touchInBandAt(jn, windowStart, sample.x, sample.y)) return true;
+      if (!covers) continue;
+      const mid = (windowStart + checkEnd) / 2;
+      if (
+        this.touchInBandAt(jn, windowStart, sample.x, sample.y) ||
+        this.touchInBandAt(jn, mid, sample.x, sample.y) ||
+        this.touchInBandAt(jn, checkEnd, sample.x, sample.y)
+      ) {
+        return true;
+      }
     }
     return false;
   }
@@ -328,7 +346,13 @@ export class PlaySession {
     let last = from;
     for (const touch of frame.active) {
       if (touch.downSeconds > to) continue;
-      if (this.touchInBandAt(jn, to, touch.x, touch.y) && to > last) last = to;
+      // 掉帧时判定线可能在两帧之间扫过静止的手指，中间也补查一下
+      const mid = (from + to) / 2;
+      for (const t of [from, mid, to]) {
+        if (t >= from && t <= to && t > last && this.touchInBandAt(jn, t, touch.x, touch.y)) {
+          last = t;
+        }
+      }
     }
     for (const sample of frame.samples) {
       if (sample.seconds < from) continue;

@@ -4,7 +4,7 @@ import type { LineTextures } from '../chart/textures';
 import { DEFAULT_LINE_UNITS } from '../chart/textures';
 import { resolveLineTransforms } from '../chart/transform';
 import { NoteType, type Chart } from '../chart/types';
-import { PLAYFIELD_HEIGHT } from '../game/field';
+import type { Playfield } from '../game/field';
 import { Grade } from '../game/judgment';
 import type { PlaySession } from '../game/session';
 
@@ -335,7 +335,10 @@ export class ChartRenderer {
     bounds: { minX: 0, maxX: 0, minY: 0, maxY: 0 },
   };
 
-  constructor(private readonly app: Application) {
+  constructor(
+    private readonly app: Application,
+    private readonly viewport: Playfield,
+  ) {
     app.stage.addChild(this.lineLayer, this.textLayer, this.noteLayer);
 
     this.fallbackLineTex = makeBarTexture(app, 0xffffff, 3);
@@ -643,9 +646,9 @@ export class ChartRenderer {
   render(chart: Chart, seconds: number, session?: PlaySession): void {
     const width = this.app.screen.width;
     const height = this.app.screen.height;
-    const scale = height / PLAYFIELD_HEIGHT;
-    const centerX = width / 2;
-    const centerY = height / 2;
+    // 精灵 / 特效 / 文字的基准尺度：手机全屏布局下按屏宽 / 1350 缩放（和官方一致），
+    // 桌面 / 网页的 fit 布局下按屏高 / 900 缩放。
+    const scale = this.viewport.scaleX;
 
     const beats = chart.time.beatsAt(seconds);
     const transforms = resolveLineTransforms(chart, beats);
@@ -702,10 +705,9 @@ export class ChartRenderer {
       // 判定线本体的透明度只影响线自己（和线上的文字），**不影响音符**：
       // 游戏里「判定线消失」事件是很常用的手法 —— 线淡出，音符照常飞过来。
       const lineVisible = t.alpha > 0.002;
-      const cos = Math.cos(t.theta);
-      const sin = Math.sin(t.theta);
-      const lineX = centerX + t.x * scale;
-      const lineY = centerY - t.y * scale;
+      const origin = this.viewport.lineOrigin(t);
+      const lineX = origin.x;
+      const lineY = origin.y;
       if (!lineVisible) {
         if (sprite) sprite.visible = false;
         const text = this.textObjects[index];
@@ -798,10 +800,10 @@ export class ChartRenderer {
       const lineFloor = lineFloors[index];
       const a = 0.008; // 跳过几乎不可见的音符
 
-      const project = (lx: number, ly: number): [number, number] => [
-        centerX + (t.x + lx * cos - ly * sin) * scale,
-        centerY - (t.y + lx * sin + ly * cos) * scale,
-      ];
+      const project = (lx: number, ly: number): [number, number] => {
+        const point = this.viewport.project(t, lx, ly);
+        return [point.x, point.y];
+      };
 
       for (const note of line.notes) {
         // 音符自身的 alpha 为 0 = 作者把它藏起来了（调试开关可以无视）
@@ -835,21 +837,27 @@ export class ChartRenderer {
           isHold &&
           runtime.grade === Grade.Miss &&
           beats <= note.endBeats;
-        // Drag 命中后也别提前消失：让它一直走到判定线（长条 Drag 则到尾巴）
-        const resolvedDragRemaining =
+        // Drag / 提前命中的 Flick 也别立刻消失：让它们一直走到判定线
+        // （长条则到尾巴），和官方 / kipphi 一样。Flick 的打击特效也排到
+        // 音符自己的时刻再播，否则手一划就在线前面提前炸开了。
+        const resolvedHoldLineRemaining =
           runtime?.resolved === true &&
           !runtime.holding &&
-          note.type === NoteType.Drag &&
+          (note.type === NoteType.Drag || note.type === NoteType.Flick) &&
           beats <= note.endBeats;
         if (runtime?.resolved && !runtime.holding) {
-          const age = seconds - runtime.resolvedAt;
+          const effectAt =
+            note.type === NoteType.Flick || note.type === NoteType.Drag
+              ? Math.max(runtime.resolvedAt, runtime.hitSeconds)
+              : runtime.resolvedAt;
+          const age = seconds - effectAt;
           if (age >= 0 && age < EFFECT_MAX_SECONDS) {
             const [ex, ey] = project(localX, dir * note.yOffset);
             if (ex > -marginX && ex < width + marginX && ey > -marginY && ey < height + marginY) {
               this.spawnEffect(note.type, runtime.grade, ex, ey, -t.theta, age, scale);
             }
           }
-          if (!missedHoldRemaining && !resolvedDragRemaining) {
+          if (!missedHoldRemaining && !resolvedHoldLineRemaining) {
             stats.noteSkips.resolved++;
             continue;
           }

@@ -51,16 +51,21 @@ await app.init({
 // 画布必须排在两条留白遮罩前面，否则会盖住它们
 $('stage').prepend(app.canvas);
 
-const renderer = new ChartRenderer(app);
-
 /**
  * 当前运行端：电脑安装版（desktop）/ 手机 App（mobile）/ 浏览器网页（web）。
- * 手机 App 去掉键盘等电脑端功能；Flick 的判定方式三端不同（见 session.flickAuto）。
+ * 手机 App 去掉键盘等电脑端功能，并使用官方的全屏坐标布局：
+ * 横向铺满 1350、纵向铺满 900（不再缩成中间一条 3:2 画面）。
  */
 const platform = platformOf();
 const mobileApp = platform === 'mobile';
 document.body.dataset.platform = platform;
 document.body.classList.toggle('platform-mobile', mobileApp);
+
+/** 渲染和判定共用的视口几何，保证画出来的判定线和垂直判定带永远一致 */
+const field = new Playfield();
+field.setLayout(mobileApp ? 'fullscreen' : 'fit');
+
+const renderer = new ChartRenderer(app, field);
 
 /** 窗口拖到不同缩放比例的显示器 / 系统缩放变化时，让 Pixi 的渲染分辨率跟着 DPR 走 */
 function syncRendererResolution(): void {
@@ -118,8 +123,7 @@ let resultShown = false;
 let lastExitReason = '';
 
 const session = new PlaySession();
-/** 触屏「垂直判定」用的判定线几何；窗口尺寸 / 当前谱面变化时更新 */
-const field = new Playfield();
+/** 触屏「垂直判定」用的判定线几何（和 renderer 共用同一个 field） */
 session.field = field;
 
 /** 当前谱面时间：歌曲时间扣掉谱面自己的 offset */
@@ -139,7 +143,7 @@ function songEndSeconds(): number {
 }
 
 // 输入挂到 canvas 上，点界面按钮就不会被当成音符输入
-const input = new InputTracker(app.canvas, chartSeconds);
+const input = new InputTracker(app.canvas, chartSeconds, () => field.scaleX);
 // Flick：电脑端和网页端都当 Drag 一样自动判定（网页端同时保留滑动）；
 // 手机 App 只能滑动，且不接收键盘输入（去掉电脑端功能）
 session.flickAuto = !mobileApp;
@@ -253,10 +257,13 @@ function updateHome(): void {
  * 窗口比设计比例更窄时留白会是 0（甚至为负），这时不限制游玩区。
  */
 function updateLayout(): void {
-  const bar = Math.max(
-    0,
-    Math.round((window.innerWidth - window.innerHeight * playfieldAspect) / 2),
-  );
+  // 手机 App 按官方全屏布局铺满整块屏幕，没有两侧留白
+  const bar = mobileApp
+    ? 0
+    : Math.max(
+        0,
+        Math.round((window.innerWidth - window.innerHeight * playfieldAspect) / 2),
+      );
   document.documentElement.style.setProperty('--scene-bar', `${bar}px`);
   field.setViewport(window.innerWidth, window.innerHeight);
 
@@ -1715,7 +1722,8 @@ function fillTutorial(): void {
   $('tut-tail').textContent = String(JUDGMENT.holdTail);
   const flickRule =
     platform === 'mobile'
-      ? 'Flick 到判定线时要在音符的判定带里朝任意方向划一下才会命中（点一下不算）。'
+      ? 'Flick 到判定线时要在音符的判定带里朝任意方向快速划一下才会命中（点一下不算，按住长条时慢慢漂移不会误触发）；' +
+        '提前划进判定窗口也算，命中后会走到判定线再消失；一根手指减速或停一下可以连续划。'
       : platform === 'desktop'
         ? 'Flick 和 Drag 一样：到判定线时按住鼠标左键、任意字母键，或在音符判定带里按住触屏，就自动 Perfect，不需要划。'
         : 'Flick 可以朝任意方向划一下，也可以像 Drag 一样到判定线时按住自动 Perfect（两种都行）；触屏操作同样要落在音符的判定带里。';
@@ -1727,6 +1735,7 @@ function fillTutorial(): void {
     `触屏采用 Phigros 的垂直判定：触点要落在音符沿判定线方向的判定带里（半宽 ${JUDGMENT.touchBandHalf}，` +
     '随判定线移动 / 旋转），垂直于判定线的方向不限；鼠标 / 键盘没有落点，仍是全屏判定。' +
     'Drag 到判定线时判定带上有手指 / 按键按着就自动 Perfect（不会提前判掉）；' +
+    'Drag 和提前命中的 Flick 都会继续走到判定线再消失，打击特效在音符自己的时刻才播；' +
     flickRule +
     (platform === 'mobile'
       ? ''
@@ -1757,9 +1766,9 @@ function applyPlatformHints(): void {
     $('import-note').textContent = '选择 .pez 文件，会存进谱面库';
     $('drop-title').innerHTML = '选择 <code>.pez</code> 文件';
     $('tut-flick-desc').textContent =
-      '粉色带白尖角。到判定线时在音符的判定带里朝任意方向划一下（点一下不算）。';
+      '粉色带白尖角。到判定线时在音符的判定带里朝任意方向快速划一下（点一下不算，提前划进判定窗口也算）；命中后会走到判定线再消失，一根手指减速或停一下可以连续划。';
     $('tut-pointer-row').innerHTML =
-      '<td>触屏</td><td>手指落在音符沿判定线方向的判定带里：点一下 = Tap；按住不放 = Hold；在判定带里朝任意方向划一下 = Flick。判定带会跟着判定线移动 / 旋转，垂直于判定线的方向不限。</td>';
+      '<td>触屏</td><td>手机按官方全屏布局（1350×900 铺满整块屏幕），手指落在音符沿判定线方向的判定带里：点一下 = Tap；按住不放 = Hold；在判定带里朝任意方向快速划一下 = Flick。判定带会跟着判定线移动 / 旋转，垂直于判定线的方向不限。</td>';
     return;
   }
 
@@ -1856,7 +1865,21 @@ app.ticker.add(() => {
   // 输入要在本帧推进之前处理，而且用的是事件发生时的时刻
   if (clock.isPlaying) {
     if (playMode) {
-      for (const event of input.poll()) session.handleInput(event);
+      const usedFlickPointers = new Set<number>();
+      for (const event of input.poll()) {
+        if (
+          event.kind === 'flick' &&
+          event.pointerId !== undefined &&
+          usedFlickPointers.has(event.pointerId)
+        ) {
+          continue;
+        }
+        const hit = session.handleInput(event);
+        if (hit && event.kind === 'flick' && event.pointerId !== undefined) {
+          usedFlickPointers.add(event.pointerId);
+          input.consumeFlick(event.pointerId);
+        }
+      }
       session.update(seconds, input.pointersDown, input.keysDown, input.frameTouches());
     } else {
       // 演示模式（Auto Play）：忽略输入，由 session.update 自动把音符判成 Perfect

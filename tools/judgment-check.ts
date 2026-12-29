@@ -530,6 +530,59 @@ console.log('\n=== 触屏垂直判定（判定带随判定线移动 / 旋转） 
     s2.handleInput({ seconds: 1.0, kind: 'down', x: 500, y: 100, touch: true });
     check('旋转 90° 的判定线：沿判定线方向超出带宽 → 不判定', s2.stats.judged, 0);
   }
+  {
+    // 手机全屏官方布局：844×390 横屏。横向铺满 1350（scaleX=844/1350），
+    // 纵向铺满 900（scaleY=390/900）；判定带半宽约 94px，不再被缩成 65px
+    const s = new PlaySession();
+    s.flickAuto = false;
+    s.setChart(bandChart);
+    const fullField = new Playfield();
+    fullField.setLayout('fullscreen');
+    fullField.setViewport(844, 390);
+    fullField.setChart(bandChart);
+    s.field = fullField;
+    s.handleInput({ seconds: 1.0, kind: 'down', x: 422 + 80, y: 195, touch: true });
+    check(
+      '手机全屏布局：官方判定带宽度（80px 偏位）能命中',
+      { perfect: s.stats.perfect, miss: s.stats.miss },
+      { perfect: 1, miss: 0 },
+    );
+
+    const sOut = new PlaySession();
+    sOut.flickAuto = false;
+    sOut.setChart(bandChart);
+    sOut.field = fullField;
+    sOut.handleInput({ seconds: 1.0, kind: 'down', x: 422 + 100, y: 195, touch: true });
+    check('手机全屏布局：超出官方判定带（100px 偏位，>150 RPE）不命中', sOut.stats.judged, 0);
+  }
+  {
+    // 全屏布局 + 旋转 90°：判定线横坐标按 scaleX 铺满 1350 后，再在
+    // 局部坐标系里旋转；触点在垂直方向远处同样命中，沿线方向超出带宽不命中
+    const raw = makeChart([{ ...tap(1), positionX: 300 }]);
+    raw.judgeLineList[0].eventLayers![0]!.rotateEvents = [
+      { startTime: [0, 0, 1], endTime: [0, 0, 1], start: 90, end: 90 },
+    ];
+    const rotatedFull = parseChart(raw);
+    const field = new Playfield();
+    field.setLayout('fullscreen');
+    field.setViewport(844, 390);
+    field.setChart(rotatedFull);
+    const sx = 844 / 1350;
+    // 旋转 90° 后局部 +x 朝屏幕下方：音符 positionX=300 落在中心下方 300*sx 处
+    const s = new PlaySession();
+    s.flickAuto = false;
+    s.setChart(rotatedFull);
+    s.field = field;
+    s.handleInput({ seconds: 1.0, kind: 'down', x: 700, y: 195 + 300 * sx, touch: true });
+    check('手机全屏布局 + 旋转 90°：垂直于线方向不限，判定带跟着转', s.stats.perfect, 1);
+
+    const sOut = new PlaySession();
+    sOut.flickAuto = false;
+    sOut.setChart(rotatedFull);
+    sOut.field = field;
+    sOut.handleInput({ seconds: 1.0, kind: 'down', x: 422, y: 195 + 100 * sx, touch: true });
+    check('手机全屏布局 + 旋转 90°：沿线方向偏 200 RPE → 不判定', sOut.stats.judged, 0);
+  }
 
   console.log('\n=== Drag / 长按：垂直判定带 + 帧间采样补判 ===');
   {
@@ -633,6 +686,37 @@ console.log('\n=== 触屏垂直判定（判定带随判定线移动 / 旋转） 
       const s = makeDrag();
       s.update(3.2, 0, 0, touchFrame({ fullscreenSpans: [{ down: 2.99, up: 3.01 }] }));
       check('鼠标 / 键盘全屏判定：帧间快速点击也能补判 Drag', s.stats.perfect, 1);
+    }
+    {
+      // 判定线在窗口内从 -250 扫到 +250：手指一直停在屏幕中央（对应线在 0 的位置），
+      // 只有窗口中间那一瞬间判定带扫过手指；整帧晚到窗口之后也要能补判
+      const raw = makeChart([{ ...tap(3), type: 4 }]);
+      raw.judgeLineList[0].eventLayers![0]!.moveXEvents = [
+        { startTime: [3, 0, 1], endTime: [3.16, 0, 1], start: -250, end: 250 },
+      ];
+      const moving = parseChart(raw);
+      const s = new PlaySession();
+      s.flickAuto = false;
+      s.setChart(moving);
+      const field = new Playfield();
+      field.setLayout('fullscreen');
+      field.setViewport(844, 390);
+      field.setChart(moving);
+      s.field = field;
+      s.update(
+        3.3,
+        1,
+        0,
+        touchFrame({
+          active: [{ pointerId: 1, x: 422, y: 195, downSeconds: 2.9 }],
+          samples: [{ pointerId: 1, seconds: 2.9, x: 422, y: 195 }],
+        }),
+      );
+      check(
+        'Drag：判定线在掉帧期间扫过静止手指，中点补判 Perfect',
+        { perfect: s.stats.perfect, miss: s.stats.miss },
+        { perfect: 1, miss: 0 },
+      );
     }
   }
   {

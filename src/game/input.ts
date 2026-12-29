@@ -77,6 +77,10 @@ const TAP_KEYS = new Set(['KeyD', 'KeyF', 'KeyJ', 'KeyK']);
 const LETTER_KEY = /^Key[A-Z]$/;
 /** 手指停住超过这个时间再动，算一次新的滑动（同一根手指可以连着 Flick） */
 const FLICK_REARM_PAUSE = 0.06;
+/** 用掉一次 Flick 之后，手指速度低于这个值（CSS 像素 / 秒）就重新给下一次 Flick 蓄力 */
+const FLICK_REARM_SPEED = 450;
+/** 单次移动至少要有这么多 CSS 像素，避免触屏抖动的高频小位移误判成甩动 */
+const FLICK_MIN_STEP = 4;
 /** 触屏采样保留多久（秒） */
 const SAMPLE_KEEP_SECONDS = 2;
 /** 鼠标 / 键盘按住时间段保留多久（秒） */
@@ -105,16 +109,19 @@ function isTouchPointer(pointerType: string): boolean {
 interface PointerState {
   readonly id: number;
   readonly pointerType: string;
-  /** 这一轮滑动手势的起点（用来判断位移是否过了 Flick 阈值） */
-  x: number;
-  y: number;
   /** 最近一次移动到的位置（当前触点位置） */
   lastX: number;
   lastY: number;
+  /** 这一轮滑动手势的起点（用来判断位移是否过了 Flick 阈值） */
+  anchorX: number;
+  anchorY: number;
   /** 最近一次移动的歌曲时间，用来判断手指是不是停了一下 */
   lastMoveSeconds: number;
   downSeconds: number;
-  flicked: boolean;
+  /** 这一轮滑动已经过阈值，正在等待 Flick 判定 */
+  armed: boolean;
+  /** 这一轮滑动已经判掉过一个 Flick，需要减速 / 停一下才会重新蓄力 */
+  used: boolean;
   /** 非触屏指针的按住时间段 */
   span: HeldSpan | null;
 }
@@ -153,6 +160,8 @@ export class InputTracker {
     private readonly target: HTMLElement,
     /** 读取当前歌曲时间 */
     private readonly now: () => number,
+    /** 当前布局下 1 个 RPE 单位对应多少 CSS 像素（把 flickSpeed 换算成屏幕速度） */
+    private readonly layoutScale: () => number = () => 1,
   ) {
     // 捕获阶段挂在 window 上：点在画布、HUD、信息面板甚至任意非按钮区域都算判定
     window.addEventListener('pointerdown', this.onPointerDown, true);
@@ -188,10 +197,44 @@ export class InputTracker {
 
   /** 取走这一帧积累的输入事件 */
   poll(): TapInput[] {
+    this.flushArmedFlicks();
     if (this.queue.length === 0) return [];
     const out = this.queue.slice();
     this.queue.length = 0;
     return out;
+  }
+
+  /**
+   * 已经蓄力、但手指停住（没有再触发 pointermove）的触点也要能判 Flick：
+   * 每帧按当前歌曲时间补一个候选事件，直到主程序判定命中并调用
+   * `consumeFlick(pointerId)` 把这一轮滑动用掉。
+   */
+  private flushArmedFlicks(): void {
+    if (this.pointers.size === 0) return;
+    const seconds = this.now();
+    for (const pointer of this.pointers.values()) {
+      if (!pointer.armed || pointer.used) continue;
+      this.queue.push({
+        seconds,
+        kind: 'flick',
+        x: pointer.lastX,
+        y: pointer.lastY,
+        touch: isTouchPointer(pointer.pointerType),
+        pointerId: pointer.id,
+      });
+    }
+  }
+
+  /**
+   * 某个触点已经判掉了一个 Flick：同一轮连续滑动不再重复命中，
+   * 等手指减速或停一下再重新蓄力（这样一根手指可以连着划多个红键）。
+   */
+  consumeFlick(pointerId: number | undefined): void {
+    if (pointerId === undefined) return;
+    const pointer = this.pointers.get(pointerId);
+    if (!pointer) return;
+    pointer.used = true;
+    pointer.armed = false;
   }
 
   /** 给判定层的一帧触屏 / 全屏输入快照 */
@@ -322,13 +365,14 @@ export class InputTracker {
     this.pointers.set(event.pointerId, {
       id: event.pointerId,
       pointerType: event.pointerType,
-      x,
-      y,
       lastX: x,
       lastY: y,
+      anchorX: x,
+      anchorY: y,
       lastMoveSeconds: seconds,
       downSeconds: seconds,
-      flicked: false,
+      armed: false,
+      used: false,
       span,
     });
     // 时间戳在事件处理里立刻读，晚读会让判定整体偏晚
@@ -345,9 +389,12 @@ export class InputTracker {
   /**
    * 更新指针位置并检查是否划出了 Flick。
    *
-   * 同一根手指连续滑动只算一次 Flick（一次手势不能同时摸走一个 Flick 和弦）；
-   * 手指停住超过 FLICK_REARM_PAUSE 之后再动，会从停下的位置重新开始算下一次手势，
-   * 这样一根手指也能连着划好几个 Flick，不用每下都抬手。
+   * 和之前「只有越过阈值的那一下才发一次 flick 事件」不同：
+   * - 越过阈值后会保持 `armed`，之后每次移动 / 每帧都会给出候选事件，
+   *   所以提前开始划、一直划到判定窗口里，或者手指刚好在帧间卡住，都不会漏；
+   * - 判掉一个 Flick 后用 `consumeFlick()` 标记 `used`，同一轮连续滑动只算一个，
+   *   手指减速、停住超过 FLICK_REARM_PAUSE 或重新按下才会重新蓄力，
+   *   这样一根手指也能连着划好几个红键，不用每下都抬手。
    */
   private movePointer(
     pointer: PointerState,
@@ -356,29 +403,56 @@ export class InputTracker {
     seconds: number,
     allowRearm: boolean,
   ): void {
-    if (pointer.flicked) {
-      const paused = seconds - pointer.lastMoveSeconds > FLICK_REARM_PAUSE;
-      if (!paused || !allowRearm) {
+    const dt = Math.max(seconds - pointer.lastMoveSeconds, 0);
+    const step = Math.hypot(x - pointer.lastX, y - pointer.lastY);
+    const speed = dt > 0.0005 ? step / dt : Number.POSITIVE_INFINITY;
+    const paused = dt > FLICK_REARM_PAUSE;
+    let restart = false;
+
+    if (pointer.used) {
+      const slowed = dt > 0.001 && speed < FLICK_REARM_SPEED;
+      if (!allowRearm || (!paused && !slowed)) {
         pointer.lastX = x;
         pointer.lastY = y;
         pointer.lastMoveSeconds = seconds;
         return;
       }
-      pointer.flicked = false;
-      pointer.x = pointer.lastX;
-      pointer.y = pointer.lastY;
+      pointer.used = false;
+      pointer.armed = false;
+      restart = true;
+    } else if (paused && allowRearm) {
+      // 手指停了一下再动：从停下的位置重新开始算一轮新手势
+      pointer.armed = false;
+      restart = true;
     }
 
-    const dx = x - pointer.x;
-    const dy = y - pointer.y;
+    if (restart) {
+      pointer.anchorX = pointer.lastX;
+      pointer.anchorY = pointer.lastY;
+    }
+
     pointer.lastX = x;
     pointer.lastY = y;
     pointer.lastMoveSeconds = seconds;
-    if (dx * dx + dy * dy < JUDGMENT.flickDistance * JUDGMENT.flickDistance) return;
 
-    pointer.flicked = true;
-    pointer.x = x;
-    pointer.y = y;
+    let emit = false;
+    if (!pointer.armed) {
+      const dx = x - pointer.anchorX;
+      const dy = y - pointer.anchorY;
+      const anchorDistance = Math.hypot(dx, dy);
+      // 速度够快，或者停了一下之后明确划出一段距离，都算蓄力；
+      // 慢慢漂移（比如按住长条时的轻微移动）不会误触发 Flick
+      const fast = step >= FLICK_MIN_STEP && speed >= JUDGMENT.flickSpeed * this.layoutScale();
+      const deliberate = paused && anchorDistance >= JUDGMENT.flickDistance;
+      if (!fast && !deliberate) return;
+      pointer.armed = true;
+      emit = true;
+    } else if (allowRearm) {
+      // 已经在蓄力状态：之后每次移动都给出新的位置 / 时间候选
+      emit = true;
+    }
+    if (!emit) return;
+
     this.received++;
     this.queue.push({
       seconds,

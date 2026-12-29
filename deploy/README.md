@@ -86,7 +86,7 @@ node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('
 ## 验证清单
 
 ```bash
-curl https://crkflry.me/api/health          # ok=true, version=3.1.7
+curl https://crkflry.me/api/health          # ok=true, version=3.1.8
 curl -I https://crkflry.me/                 # 200，text/html
 ```
 
