@@ -1038,18 +1038,33 @@ $('calib-apply').addEventListener('click', () => {
     `已把偏移从 ${before.toFixed(0)} ms 调到 ${(settings.offset * 1000).toFixed(0)} ms。`;
   $('calib-apply').hidden = true;
 });
+/**
+ * 输入事件发生时的 AudioContext 时刻（扣掉主线程处理延迟）。
+ * 校准用事件时间戳对齐声音，而不是用处理函数执行时的 currentTime ——
+ * 手机 / 掉帧时事件可能晚几十毫秒才跑到，不然会以为玩家点晚了。
+ */
+function eventAudioTime(event: { timeStamp?: number }): number {
+  const now = clock.context.currentTime;
+  const ts = event.timeStamp;
+  if (typeof ts === 'number' && Number.isFinite(ts) && ts > 0) {
+    const delay = (performance.now() - ts) / 1000;
+    if (delay > 0.0005 && delay < 0.75) return now - delay;
+  }
+  return now;
+}
+
 // 校准过程中点画面任意位置都算一下（别点到按钮上，那些是控件）
 $('screen-settings').addEventListener('pointerdown', (event) => {
   if (calibration.phase !== 'running') return;
   if ((event.target as HTMLElement).closest('button, input, a')) return;
-  calibration.tap();
+  calibration.tap(eventAudioTime(event));
 });
 // 校准中按空格也算一下，桌面上不用老挪鼠标
 window.addEventListener('keydown', (event) => {
   if (mobileApp || isEditableEvent(event)) return;
   if (screen === 'settings' && event.code === 'Space' && calibration.phase === 'running') {
     event.preventDefault();
-    calibration.tap();
+    calibration.tap(eventAudioTime(event));
   }
 });
 
@@ -1762,7 +1777,11 @@ function fillTutorial(): void {
  */
 function applyPlatformHints(): void {
   if (mobileApp) {
-    // 手机 App 没有拖放和键盘，首页 / 导入页文案只留触屏操作
+    // 手机 App 没有拖放和键盘，首页 / 导入页文案只留触屏操作。
+    // Android / iOS 的文件选择器对未知扩展名 `.pez` 支持不一致（很多文件管理器会把它标成
+    // application/octet-stream，写 accept=".pez" 时直接变成灰色选不了）；手机端去掉 accept，
+    // 选到的文件由 isPez 校验，桌面端仍保留 .pez 过滤。
+    $('file').removeAttribute('accept');
     $('import-note').textContent = '选择 .pez 文件，会存进谱面库';
     $('drop-title').innerHTML = '选择 <code>.pez</code> 文件';
     $('tut-flick-desc').textContent =

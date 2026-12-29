@@ -2,11 +2,17 @@
  * 「跟着节拍点四下」的延迟校准。
  *
  * 原理：按固定间隔（120 BPM，0.5 秒一下）播 4 下「滴」声，用户跟着点 4 下，
- * 取「点击时刻 − 节拍时刻」的平均值。这两次测量用的是同一个时间轴
- * （都取 AudioContext.currentTime），所以输出延迟在相减时正好抵消 ——
- * 剩下的就是用户自己的反应时间 + 输入路径的延迟，这正是判定层还需要补的那部分。
+ * 取「点击时刻 − 节拍时刻」的平均值。
  *
- * 结果直接加在 `clock.offset` 上即可：它表示「你实际按下去的时刻比谱面以为的晚多少」。
+ * 两件事不能算进偏移里：
+ * - 设备的音频输出延迟（outputLatency）：节拍排在 AudioContext 时间轴上，真正到耳朵
+ *   还要晚 outputLatency；而 SongClock 已经从歌曲时间里扣过 outputLatency 了。
+ *   这里也把点击时刻减去 outputLatency 再和节拍比，否则等于扣两次，手机 / 蓝牙耳机
+ *   会一下子偏几十到几百毫秒。
+ * - 主线程处理延迟：调用方把事件 `timeStamp` 对应的 AudioContext 时刻传进来，
+ *   不要拿处理函数执行时的当前时间。
+ *
+ * 剩下的就是玩家反应 + 输入路径延迟，直接加进 `clock.offset`。
  */
 
 /** 校准用的节拍间隔（秒）—— 120 BPM，跟着数拍子最自然 */
@@ -72,10 +78,21 @@ export class LatencyCalibration {
     this.onChange?.();
   }
 
-  /** 用户点了一下。返回这一下是被记下了还是浪费了。 */
-  tap(): void {
+  /** 当前设备的音频输出延迟（秒）；部分环境会给出 NaN / 负数，统一当 0 */
+  private outputLatency(): number {
+    const raw = this.ctx.outputLatency;
+    return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? Math.min(raw, 1) : 0;
+  }
+
+  /**
+   * 用户点了一下。
+   *
+   * `atCtxTime` 是按下事件发生时 AudioContext 时间轴上的时刻（扣掉处理延迟），
+   * 不传就按当前时刻算。内部再扣掉 outputLatency，才是「听到节拍」的时间轴。
+   */
+  tap(atCtxTime = this.ctx.currentTime): void {
     if (this.phase !== 'running') return;
-    const now = this.ctx.currentTime;
+    const now = atCtxTime - this.outputLatency();
 
     // 找最近的、还没被认领的节拍
     let bestIndex = -1;

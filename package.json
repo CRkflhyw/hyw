@@ -1,7 +1,7 @@
 {
   "name": "hyw",
   "private": true,
-  "version": "3.1.8",
+  "version": "3.1.9",
   "type": "module",
   "license": "MIT",
   "scripts": {
@@ -21,6 +21,7 @@
     "check:server": "node tools/server-check.mjs",
     "check:mail": "node tools/mail-check.mjs",
     "check:clock": "rolldown tools/clock-check.ts -o .tmp/clock-check.mjs --format esm --platform node && node .tmp/clock-check.mjs",
+    "check:calibrate": "rolldown tools/calibrate-check.ts -o .tmp/calibrate-check.mjs --format esm --platform node && node .tmp/calibrate-check.mjs",
     "check:mobile": "node tools/mobile-patch-check.mjs",
     "linux": "node tools/build-exe.mjs --linux",
     "check:update": "node tools/update-logic-check.mjs"

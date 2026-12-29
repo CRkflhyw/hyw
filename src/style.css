@@ -23,8 +23,13 @@ body {
   user-select: none;
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
-  touch-action: none;
+  /* 不要在这里写 touch-action: none：会把设置 / 教程 / 结算页的触摸滚动一起禁掉。
+     只在游玩画面（和画布）上禁用触摸手势，菜单页保留纵向滚动。 */
   overscroll-behavior: none;
+}
+
+body[data-screen="play"] {
+  touch-action: none;
 }
 
 body {
@@ -46,6 +51,8 @@ body::before {
 
 .screen {
   display: none;
+  /* 菜单 / 设置 / 教程 / 结算页比屏幕高时可以纵向滑动，禁用横向手势导航 */
+  touch-action: pan-y;
 }
 
 body[data-screen="home"] #screen-home,

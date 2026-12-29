@@ -117,6 +117,9 @@ interface PointerState {
   anchorY: number;
   /** 最近一次移动的歌曲时间，用来判断手指是不是停了一下 */
   lastMoveSeconds: number;
+  /** 最近一次有效移动的位移方向（用来识别快速折返，一根手指连续划红键） */
+  lastMoveDx: number;
+  lastMoveDy: number;
   downSeconds: number;
   /** 这一轮滑动已经过阈值，正在等待 Flick 判定 */
   armed: boolean;
@@ -370,6 +373,8 @@ export class InputTracker {
       anchorX: x,
       anchorY: y,
       lastMoveSeconds: seconds,
+      lastMoveDx: 0,
+      lastMoveDy: 0,
       downSeconds: seconds,
       armed: false,
       used: false,
@@ -404,14 +409,28 @@ export class InputTracker {
     allowRearm: boolean,
   ): void {
     const dt = Math.max(seconds - pointer.lastMoveSeconds, 0);
-    const step = Math.hypot(x - pointer.lastX, y - pointer.lastY);
+    const segX = x - pointer.lastX;
+    const segY = y - pointer.lastY;
+    const step = Math.hypot(segX, segY);
     const speed = dt > 0.0005 ? step / dt : Number.POSITIVE_INFINITY;
     const paused = dt > FLICK_REARM_PAUSE;
     let restart = false;
 
+    const prevMoveLen = Math.hypot(pointer.lastMoveDx, pointer.lastMoveDy);
+    const reversing =
+      prevMoveLen >= FLICK_MIN_STEP &&
+      step >= FLICK_MIN_STEP &&
+      pointer.lastMoveDx * segX + pointer.lastMoveDy * segY < -0.35 * prevMoveLen * step;
+
     if (pointer.used) {
       const slowed = dt > 0.001 && speed < FLICK_REARM_SPEED;
-      if (!allowRearm || (!paused && !slowed)) {
+      // 一根手指左右快速折返划连续红键时，中间不一定有足够慢的移动事件；
+      // 方向明显相反就当作新一轮手势重新蓄力
+      if (!allowRearm || (!paused && !slowed && !reversing)) {
+        if (step >= FLICK_MIN_STEP) {
+          pointer.lastMoveDx = segX;
+          pointer.lastMoveDy = segY;
+        }
         pointer.lastX = x;
         pointer.lastY = y;
         pointer.lastMoveSeconds = seconds;
@@ -434,6 +453,10 @@ export class InputTracker {
     pointer.lastX = x;
     pointer.lastY = y;
     pointer.lastMoveSeconds = seconds;
+    if (step >= FLICK_MIN_STEP) {
+      pointer.lastMoveDx = segX;
+      pointer.lastMoveDy = segY;
+    }
 
     let emit = false;
     if (!pointer.armed) {
@@ -467,17 +490,39 @@ export class InputTracker {
   private readonly onPointerMove = (event: PointerEvent): void => {
     const pointer = this.pointers.get(event.pointerId);
     if (!pointer) return;
-    if (!Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return;
-    const seconds = this.eventSeconds(event);
-    if (isTouchPointer(pointer.pointerType)) {
-      this.samples.push({
-        pointerId: event.pointerId,
-        seconds,
-        x: event.clientX,
-        y: event.clientY,
-      });
+    // 高刷屏 / 掉帧时浏览器会把多次 pointermove 合并成一个事件（getCoalescedEvents）。
+    // 只处理合并后的终点会漏掉手指穿过判定带的那一段，快速划红键就会莫名其妙 Miss；
+    // 把中间采样逐个喂进来，轨迹和 Flick 判定都按真实路径算。
+    const coalesced =
+      typeof event.getCoalescedEvents === 'function' ? event.getCoalescedEvents() : [];
+    const moves: PointerEvent[] = [];
+    for (const move of coalesced) {
+      if (Number.isFinite(move.clientX) && Number.isFinite(move.clientY)) moves.push(move);
     }
-    this.movePointer(pointer, event.clientX, event.clientY, seconds, true);
+    const last = moves[moves.length - 1];
+    if (
+      !last ||
+      last.clientX !== event.clientX ||
+      last.clientY !== event.clientY ||
+      last.timeStamp !== event.timeStamp
+    ) {
+      moves.push(event);
+    }
+
+    const touch = isTouchPointer(pointer.pointerType);
+    for (const move of moves) {
+      if (!Number.isFinite(move.clientX) || !Number.isFinite(move.clientY)) continue;
+      const seconds = this.eventSeconds(move);
+      if (touch) {
+        this.samples.push({
+          pointerId: move.pointerId,
+          seconds,
+          x: move.clientX,
+          y: move.clientY,
+        });
+      }
+      this.movePointer(pointer, move.clientX, move.clientY, seconds, true);
+    }
   };
 
   private readonly onPointerUp = (event: PointerEvent): void => {
